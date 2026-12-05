@@ -1,0 +1,209 @@
+WEBVTT
+
+1
+00:00:01.142 --> 00:00:02.961
+Bienvenido a MentorIA Math.
+
+2
+00:00:03.533 --> 00:00:07.817
+En este video, el administrador de la
+plataforma configura un colegio nuevo:
+
+3
+00:00:07.837 --> 00:00:10.552
+crea la institución, las
+cuentas de la directora,
+
+4
+00:00:10.620 --> 00:00:14.550
+del docente y de un estudiante, y
+el aula con su código de acceso.
+
+5
+00:00:15.685 --> 00:00:19.238
+Todo el recorrido de estos tutoriales
+sigue un mismo caso práctico:
+
+6
+00:00:19.258 --> 00:00:23.176
+un curso de Geometría Analítica sobre
+la pendiente y la ecuación de la recta.
+
+7
+00:00:25.031 --> 00:00:26.979
+Entramos con la cuenta de administrador:
+
+8
+00:00:27.048 --> 00:00:30.482
+escribimos el correo y la
+contraseña, y pulsamos Entrar.
+
+9
+00:00:33.956 --> 00:00:36.153
+El panel Estado resume la plataforma:
+
+10
+00:00:36.173 --> 00:00:41.436
+usuarios, estudiantes, docentes, preguntas
+del diagnóstico y ejercicios verificados
+
+11
+00:00:41.456 --> 00:00:42.213
+del banco.
+
+12
+00:00:43.336 --> 00:00:46.475
+Vamos a la pestaña Usuarios
+y pulsamos Crear colegio.
+
+13
+00:00:47.609 --> 00:00:52.140
+Escribimos el nombre del colegio y, si
+lo tiene, su código del Ministerio.
+
+14
+00:00:52.712 --> 00:00:54.814
+Después pulsamos Crear colegio.
+
+15
+00:00:57.203 --> 00:01:01.970
+Listo: el colegio ya aparece en los selectores
+de institución de toda la plataforma.
+
+16
+00:01:03.101 --> 00:01:05.462
+Ahora creamos la cuenta de la directora.
+
+17
+00:01:06.023 --> 00:01:10.177
+Pulsamos Crear director y escribimos su
+nombre, su correo y una contraseña de al
+
+18
+00:01:10.197 --> 00:01:11.745
+menos ocho caracteres.
+
+19
+00:01:12.890 --> 00:01:14.591
+Pulsamos Crear director.
+
+20
+00:01:15.151 --> 00:01:19.376
+En la tabla, buscamos su fila y le
+asignamos el Colegio Demo Pitágoras.
+
+21
+00:01:19.951 --> 00:01:22.548
+Cada cambio de la tabla
+se guarda al instante.
+
+22
+00:01:23.661 --> 00:01:26.955
+Del mismo modo creamos la cuenta
+del docente de matemáticas,
+
+23
+00:01:26.975 --> 00:01:29.890
+Carlos Rivas, y le
+asignamos el mismo colegio.
+
+24
+00:01:41.825 --> 00:01:44.351
+También podemos crear
+cuentas de estudiantes.
+
+25
+00:01:44.924 --> 00:01:49.254
+Pulsamos Crear alumno, escribimos sus
+datos y elegimos su etapa y su grado:
+
+26
+00:01:49.275 --> 00:01:51.141
+Secundaria, cuarto año.
+
+27
+00:01:59.388 --> 00:02:03.201
+Los estudiantes también pueden registrarse
+solos desde la página de inicio y unirse
+
+28
+00:02:03.221 --> 00:02:05.770
+a su aula con el código
+que les da el docente.
+
+29
+00:02:06.331 --> 00:02:08.515
+Lo veremos en el video del estudiante.
+
+30
+00:02:09.655 --> 00:02:11.261
+Ahora creamos el aula.
+
+31
+00:02:11.822 --> 00:02:14.301
+En la pestaña Aulas pulsamos Crear aula.
+
+32
+00:02:15.436 --> 00:02:18.989
+Escribimos el nombre del salón,
+elegimos la etapa y el grado,
+
+33
+00:02:19.009 --> 00:02:20.686
+la sección y la institución.
+
+34
+00:02:21.247 --> 00:02:24.292
+Así cada aula queda ordenada
+por nivel educativo.
+
+35
+00:02:26.150 --> 00:02:27.615
+Pulsamos Crear aula.
+
+36
+00:02:28.176 --> 00:02:31.304
+La plataforma genera
+automáticamente su código de acceso,
+
+37
+00:02:31.324 --> 00:02:32.753
+de seis caracteres.
+
+38
+00:02:33.898 --> 00:02:38.217
+En la fila del aula, en la columna
+Docente, elegimos a Carlos Rivas.
+
+39
+00:02:38.789 --> 00:02:41.056
+Desde ahora el aula aparece en su panel.
+
+40
+00:02:42.234 --> 00:02:44.595
+Y aquí está el código de acceso del aula.
+
+41
+00:02:45.156 --> 00:02:48.731
+El docente lo comparte con sus
+estudiantes para que se unan a la clase.
+
+42
+00:02:49.864 --> 00:02:53.027
+Por último, matriculamos
+al estudiante que creamos.
+
+43
+00:02:53.600 --> 00:02:56.951
+Pulsamos Matricular, buscamos
+su nombre y confirmamos.
+
+44
+00:03:01.174 --> 00:03:05.575
+Listo: el colegio, sus usuarios
+y el aula están configurados.
+
+45
+00:03:06.148 --> 00:03:10.891
+En el siguiente video, la directora supervisa
+el colegio desde su panel institucional.
