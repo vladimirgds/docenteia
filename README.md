@@ -8,6 +8,12 @@ Este repositorio contiene la migración del prototipo Node.js/Express a la
 arquitectura del PMV 1 —**Next.js (App Router) + TypeScript + PostgreSQL**— y,
 sobre ella, el **MVP 2**.
 
+> **PMV 3 (rama `feat/pmv3-staging`)**: catálogo maestro y bancos privados por
+> docente, editor de procedimientos con Gemini y verificación de pasos, pizarra
+> interactiva con profesor 3D y láser, y tutoría adaptativa con reportes PDF/Excel.
+> Índice y cómo ejecutarlo: [`ENTREGA_PMV3.md`](ENTREGA_PMV3.md) · piloto manual:
+> [`GUIA_PILOTO_PMV3.md`](GUIA_PILOTO_PMV3.md).
+>
 > **Estado: PMV 1 completo · MVP 2 HITO 1 completo.**
 >
 > El PMV 1 entregó la fundación, la persistencia, el control de roles, el
@@ -274,6 +280,9 @@ y así está anotado para el Paso 4.
 | `GEMINI_API_KEY`  | No          | Sin ella, la IA funciona en **modo demostración** (LSG simulado).      |
 | `GEMINI_MODEL`    | No          | Por defecto `gemini-2.5-flash-lite`, con fallback automático.           |
 | `BASE_URL`        | No          | URL contra la que corre la suite de QA. Por defecto `localhost:3000`.  |
+| `SUPABASE_URL`    | No          | Con `SUPABASE_SERVICE_ROLE_KEY`, guarda los logos de los colegios en Supabase Storage. |
+| `SUPABASE_SERVICE_ROLE_KEY` | No | Clave `service_role` de Supabase (secreta, sólo servidor).            |
+| `SUPABASE_BUCKET_LOGOS` | No    | Bucket de los logos; por defecto `logos` (se crea solo). Sin Supabase, los logos van a la base de datos. |
 
 Todas están documentadas con más detalle en [`.env.example`](.env.example).
 
