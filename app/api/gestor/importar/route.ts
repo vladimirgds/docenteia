@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { fallo, leerCuerpo } from "@/lib/docente/api";
 import { exigirGestor } from "@/lib/gestor/api";
 import { contrasenaInicial, importarGestorSchema, leerCsvAlumnos, MAX_FILAS_IMPORTACION } from "@/lib/gestor/esquemas";
-import { cifrar, crearAlumno, matricularEnAula } from "@/lib/gestor/servidor";
+import { cifrar } from "@/lib/gestor/servidor";
+import { CupoAgotadoError, cuerpoCupoAgotado, esPlazoDeTransaccionAgotado, reservarCupo } from "@/lib/instituciones/capacidad";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,9 +26,20 @@ type Resultado =
  *   · correo de un alumno     → se matricula (su contraseña no se toca);
  *   · correo de otro rol      → error en esa fila, sin tocar nada.
  *
- * Cada fila va en su propia transacción: una fila mala no deshace las buenas, y
+ * Las filas que no se pueden importar (aula inexistente o inactiva, correo de
+ * otro rol, formato) se informan como error y no impiden importar las demás;
  * la respuesta dice qué pasó con cada una. Las contraseñas generadas se
  * devuelven UNA vez, para que el gestor descargue las credenciales.
+ *
+ * CAPACIDAD (T11): el lote se PLANIFICA entero antes de escribir nada; luego
+ * todas las filas válidas se escriben en UNA transacción que primero reserva
+ * las plazas con el colegio bloqueado. Si el lote no cabe en `max_alumnos`,
+ * se rechaza entero (409) y no se crea ni matricula a nadie: no se recorta el
+ * lote en silencio. Cuentan como plazas nuevas sólo los alumnos que aún no
+ * son del colegio (los ya matriculados en otra aula del colegio no; un correo
+ * repetido en el archivo ya es error de fila y no se cuenta dos veces). Si
+ * algo falla a mitad de la escritura (p. ej. un correo que otra persona
+ * registró mientras tanto), se deshace el lote entero.
  */
 export async function POST(req: Request) {
   const permiso = await exigirGestor();
@@ -56,6 +69,19 @@ export async function POST(req: Request) {
 
     const resultados: Resultado[] = errores.map((e) => ({ linea: e.linea, email: "", nombre: "", estado: "error" as const, error: e.error }));
 
+    // ── 1. Planificar (sin escribir) ──────────────────────────────────────
+    type Plan =
+      | { tipo: "crear"; base: { linea: number; email: string; nombre: string }; fila: (typeof filas)[number]; aula: NonNullable<ReturnType<typeof buscarAula>> }
+      | { tipo: "matricular"; base: { linea: number; email: string; nombre: string }; estudianteId: string; aula: NonNullable<ReturnType<typeof buscarAula>> };
+    const planes: Plan[] = [];
+    const existentes = new Map(
+      (
+        await prisma.usuario.findMany({
+          where: { email: { in: filas.map((f) => f.email) } },
+          select: { id: true, rol: true, email: true },
+        })
+      ).map((u) => [u.email, u]),
+    );
     for (const fila of filas) {
       const base = { linea: fila.linea, email: fila.email, nombre: fila.nombre };
       const aula = buscarAula(fila.aula);
@@ -67,26 +93,138 @@ export async function POST(req: Request) {
         resultados.push({ ...base, estado: "error", error: `El aula ${aula.nombre} está inactiva.` });
         continue;
       }
+      const existente = existentes.get(fila.email);
+      if (existente && existente.rol !== "ESTUDIANTE") {
+        resultados.push({ ...base, estado: "error", error: "Ese correo es de una cuenta que no es de alumno." });
+        continue;
+      }
+      planes.push(existente ? { tipo: "matricular", base, estudianteId: existente.id, aula } : { tipo: "crear", base, fila, aula });
+    }
+
+    // ── 2. Cifrar fuera de la transacción (bcrypt es lento a propósito) ────
+    const claves = new Map<number, { password: string; passwordHash: string; generada: boolean }>();
+    for (const plan of planes) {
+      if (plan.tipo !== "crear") continue;
+      const password = plan.fila.password ?? contrasenaInicial();
+      claves.set(plan.base.linea, { password, passwordHash: await cifrar(password), generada: plan.fila.password === null });
+    }
+
+    // ── 3. Reservar plazas y escribir: todo o nada ────────────────────────
+    if (planes.length > 0) {
       try {
-        const existente = await prisma.usuario.findUnique({ where: { email: fila.email }, select: { id: true, rol: true } });
-        if (existente) {
-          if (existente.rol !== "ESTUDIANTE") {
-            resultados.push({ ...base, estado: "error", error: "Ese correo es de una cuenta que no es de alumno." });
-            continue;
-          }
-          const nueva = await prisma.$transaction((tx) => matricularEnAula(tx, existente.id, aula, usuarioId));
-          resultados.push({ ...base, estado: nueva ? "matriculado" : "ya-matriculado", aula: aula.nombre });
-          continue;
-        }
-        const password = fila.password ?? contrasenaInicial();
-        const passwordHash = await cifrar(password);
-        await prisma.$transaction(async (tx) => {
-          const alumno = await crearAlumno(tx, { nombre: fila.nombre, email: fila.email, passwordHash }, aula, usuarioId);
-          await matricularEnAula(tx, alumno.id, aula, usuarioId);
-        });
-        resultados.push({ ...base, estado: "creado", aula: aula.nombre, password, generada: fila.password === null });
+        const escritos = await prisma.$transaction(
+          async (tx) => {
+            await reservarCupo(tx, institucionId, {
+              nuevasCuentas: planes.filter((p) => p.tipo === "crear").length,
+              existentes: planes.flatMap((p) => (p.tipo === "matricular" ? [p.estudianteId] : [])),
+            });
+            // Escritura POR CONJUNTOS (T11.1): un número fijo de consultas sea
+            // cual sea el tamaño del lote, en vez de ~6 por fila, para tener el
+            // colegio bloqueado el menor tiempo posible. Deja exactamente lo
+            // mismo que `crearAlumno` + `matricularEnAula` fila a fila: cuenta,
+            // perfil con el grado del aula, matrícula GESTOR, grado del perfil
+            // de los alumnos existentes que aún no lo tenían y la auditoría.
+            const crear = planes.flatMap((p) => (p.tipo === "crear" ? [p] : []));
+            const matricular = planes.flatMap((p) => (p.tipo === "matricular" ? [p] : []));
+            const clavePar = (aulaId: string, estudianteId: string) => `${aulaId}|${estudianteId}`;
+
+            const yaMatriculados = new Set(
+              matricular.length === 0
+                ? []
+                : (
+                    await tx.matricula.findMany({
+                      where: { OR: matricular.map((p) => ({ aulaId: p.aula.id, estudianteId: p.estudianteId })) },
+                      select: { aulaId: true, estudianteId: true },
+                    })
+                  ).map((m) => clavePar(m.aulaId, m.estudianteId)),
+            );
+
+            const nuevos =
+              crear.length === 0
+                ? []
+                : await tx.usuario.createManyAndReturn({
+                    data: crear.map((p) => ({ nombre: p.fila.nombre, email: p.fila.email, passwordHash: claves.get(p.base.linea)!.passwordHash, rol: "ESTUDIANTE" as const })),
+                    select: { id: true, email: true },
+                  });
+            const idPorEmail = new Map(nuevos.map((u) => [u.email, u.id]));
+            if (crear.length > 0) {
+              await tx.perfilEstudiante.createMany({
+                data: crear.map((p) => ({ usuarioId: idPorEmail.get(p.fila.email)!, etapa: p.aula.etapa ?? null, curso: p.aula.etapa ? p.aula.grado : null, metadatos: {} })),
+              });
+            }
+
+            const aMatricular = [
+              ...crear.map((p) => ({ aula: p.aula, estudianteId: idPorEmail.get(p.fila.email)!, existente: false })),
+              ...matricular.filter((p) => !yaMatriculados.has(clavePar(p.aula.id, p.estudianteId))).map((p) => ({ aula: p.aula, estudianteId: p.estudianteId, existente: true })),
+            ];
+            const matriculas =
+              aMatricular.length === 0
+                ? []
+                : await tx.matricula.createManyAndReturn({
+                    data: aMatricular.map((m) => ({ aulaId: m.aula.id, estudianteId: m.estudianteId, origen: "GESTOR" as const, creadoPorId: usuarioId })),
+                    select: { id: true, aulaId: true, estudianteId: true },
+                  });
+
+            // Grado del perfil (regla de matricularEnAula): sólo alumnos que YA
+            // existían, sólo si el aula declara etapa y el perfil no tiene una.
+            const porAula = new Map<string, { aula: (typeof aMatricular)[number]["aula"]; ids: string[] }>();
+            for (const m of aMatricular) {
+              if (!m.existente || !m.aula.etapa) continue;
+              const g = porAula.get(m.aula.id) ?? { aula: m.aula, ids: [] };
+              g.ids.push(m.estudianteId);
+              porAula.set(m.aula.id, g);
+            }
+            for (const { aula, ids } of porAula.values()) {
+              await tx.perfilEstudiante.updateMany({ where: { usuarioId: { in: ids }, etapa: null }, data: { etapa: aula.etapa, curso: aula.grado } });
+            }
+
+            const auditoria = [
+              ...nuevos.map((u) => ({ usuarioId, accion: "USUARIO_CREADO", entidad: "Usuario", entidadId: u.id, datosNuevos: { rol: "ESTUDIANTE", email: u.email, por: "GESTOR" } })),
+              ...matriculas.map((m) => ({ usuarioId, accion: "MATRICULA_CREADA", entidad: "Matricula", entidadId: m.id, datosNuevos: { estudianteId: m.estudianteId, aulaId: m.aulaId, origen: "GESTOR" } })),
+            ];
+            if (auditoria.length > 0) await tx.logAuditoria.createMany({ data: auditoria });
+
+            const salida: Resultado[] = planes.map((plan) => {
+              if (plan.tipo === "matricular") {
+                const ya = yaMatriculados.has(clavePar(plan.aula.id, plan.estudianteId));
+                return { ...plan.base, estado: ya ? ("ya-matriculado" as const) : ("matriculado" as const), aula: plan.aula.nombre };
+              }
+              const c = claves.get(plan.base.linea)!;
+              return { ...plan.base, estado: "creado" as const, aula: plan.aula.nombre, password: c.password, generada: c.generada };
+            });
+            return salida;
+          },
+          // Escritura por conjuntos: ~10 consultas sea cual sea el lote. El plazo
+          // amplio cubre la espera por el bloqueo si otra matrícula del MISMO
+          // colegio lo tiene; colegios distintos no se esperan entre sí.
+          { maxWait: 10_000, timeout: 30_000 },
+        );
+        resultados.push(...escritos);
       } catch (e) {
-        resultados.push({ ...base, estado: "error", error: e instanceof Error && /Unique/i.test(e.message) ? "Ese correo ya se registró mientras se importaba." : "No se pudo guardar esta fila." });
+        if (e instanceof CupoAgotadoError) {
+          return NextResponse.json(
+            {
+              ...cuerpoCupoAgotado(e),
+              filasValidas: planes.length,
+              alumnosNuevosEnElLote: e.evaluacion.solicitadas,
+              erroresDeFila: resultados,
+            },
+            { status: 409 },
+          );
+        }
+        if (esPlazoDeTransaccionAgotado(e)) {
+          return NextResponse.json(
+            { error: "La importación tardó demasiado y se deshizo entera: no se importó a nadie. Vuelve a intentarlo en unos segundos o divide el archivo.", codigo: "tiempo_agotado" },
+            { status: 503 },
+          );
+        }
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+          return NextResponse.json(
+            { error: "Un correo del archivo se registró mientras se importaba. No se importó nada: vuelve a importar el archivo." },
+            { status: 409 },
+          );
+        }
+        throw e;
       }
     }
 

@@ -14,16 +14,12 @@
 //      llevan a sus explicaciones; y sólo cuenta el temario base o el del
 //      colegio del alumno.
 //   2. INICIO DE SESIÓN sin «¿No tienes cuenta? Regístrate como estudiante» ni
-//      «¿Primera vez? Mira los tutoriales», y el registro público cerrado salvo
-//      REGISTRO_PUBLICO="true".
+//      «¿Primera vez? Mira los tutoriales». El registro público está cerrado
+//      sin excepción (T10): /registro lleva al login y la API responde 410.
 //
 //   node qa/pmv3-ronda7.mjs
-//       contra un servidor con REGISTRO_PUBLICO="true" (local: las baterías dan
-//       de alta alumnos por /api/registro). Prueba la semilla, la lección y el
-//       inicio de sesión.
-//   BASE_URL=http://localhost:3001 node qa/pmv3-ronda7.mjs --registro-cerrado
-//       contra un servidor SIN la variable (como staging y producción). Prueba
-//       que el registro está cerrado de verdad: portada, /registro y la API.
+//       Prueba el inicio de sesión, el registro cerrado, la semilla y la
+//       lección. Los alumnos de prueba los da de alta el administrador.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -49,7 +45,6 @@ function check(nombre, condicion, detalle = "") {
 await exigirServidor();
 const prisma = new PrismaClient();
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
-const CERRADO = process.argv.includes("--registro-cerrado");
 
 const json = async (sesion, ruta, metodo = "GET", cuerpo) => {
   const r = await fetch(`${BASE}${ruta}`, {
@@ -76,25 +71,23 @@ check("/login carga la tarjeta «Iniciar sesión»", login.status === 200 && log
 check("…sin «¿No tienes cuenta? Regístrate como estudiante»", !login.texto.includes("Regístrate como estudiante") && !login.texto.includes("¿No tienes cuenta?") && !/href="\/registro"/.test(login.texto));
 check("…sin «¿Primera vez? Mira los tutoriales»", !login.texto.includes("Mira los tutoriales") && !login.texto.includes("¿Primera vez?") && !/href="\/ayuda"/.test(login.texto));
 
-if (CERRADO) {
-  // ── Registro público cerrado (servidor sin REGISTRO_PUBLICO) ───────────────
-  console.log("\n · Registro público cerrado (sin REGISTRO_PUBLICO)");
+// ── Registro público cerrado sin excepción (T10): no hay variable que lo reabra ──
+console.log("\n · Registro público cerrado (T10)");
+{
   const portada = await html(null, "/");
   check("la portada ya no ofrece «Crear cuenta de estudiante»", portada.status === 200 && !/href="\/registro"/.test(portada.texto) && !portada.texto.includes("Crear cuenta de estudiante"), `HTTP ${portada.status}`);
-  check("…y dice que las cuentas las crea el colegio", portada.texto.includes("Las cuentas las crea la administración de tu colegio"));
-  const registro = await html(null, "/registro");
-  check("/registro por URL directa muestra «Registro cerrado», sin formulario", registro.status === 200 && registro.texto.includes('data-testid="registro-cerrado"') && !/type="password"/.test(registro.texto), `HTTP ${registro.status}`);
+  check("…y dice que las cuentas las asigna el colegio", portada.texto.includes("cuentas asignadas por tu colegio"));
+  const r = await fetch(`${BASE}/registro`, { redirect: "follow" });
+  const final = new URL(r.url);
+  const texto = await r.text();
+  check("/registro por URL directa lleva al login con el aviso, sin formulario de alta", final.pathname === "/login" && final.searchParams.get("aviso") === "registro-cerrado" && texto.includes('data-aviso="registro-cerrado"'), `final=${r.url}`);
   const email = `qa.r7.cerrado.${Date.now().toString(36)}@mentoriamath.local`;
-  const alta = await json(null, "/api/registro", "POST", { nombre: "No Debe Existir", email, password: "Alumno-2026", ciclo: "Secundaria", grado: "1" });
-  check("POST /api/registro con datos válidos: 403", alta.status === 403 && /registro público está cerrado/.test(alta.cuerpo.error ?? ""), `HTTP ${alta.status} ${JSON.stringify(alta.cuerpo)}`);
+  const alta = await json(null, "/api/registro", "POST", { nombre: "No Debe Existir", email, password: "Alumno-2026", etapa: "SECUNDARIA", curso: 1 });
+  check("POST /api/registro con datos válidos: 410 registro_cerrado", alta.status === 410 && alta.cuerpo.error === "registro_cerrado", `HTTP ${alta.status} ${JSON.stringify(alta.cuerpo)}`);
   check("…y no crea la cuenta", (await prisma.usuario.count({ where: { email } })) === 0);
-} else {
-  // ── Con REGISTRO_PUBLICO="true" el alta sigue funcionando (local / QA) ────
-  console.log('\n · Registro con REGISTRO_PUBLICO="true" (local)');
-  const portada = await html(null, "/");
-  check("la portada ofrece «Crear cuenta de estudiante»", /href="\/registro"/.test(portada.texto));
-  check("/registro muestra el formulario", /type="password"/.test((await html(null, "/registro")).texto));
+}
 
+{
   // ── La semilla de cada despliegue ya no recrea lo borrado ──────────────────
   console.log("\n · La semilla del despliegue (--despliegue) respeta lo que borra el administrador");
   const admin = await iniciarSesion(BASE, process.env.SEED_ADMIN_EMAIL || "admin@mentoriamath.local", process.env.SEED_ADMIN_PASSWORD || "Admin-2026");
@@ -131,7 +124,7 @@ if (CERRADO) {
   console.log("\n · /estudiante/leccion: sólo los temas activos en la base");
   const sufijo = Date.now().toString(36);
   const emailAlumno = `qa.r7.${sufijo}@mentoriamath.local`;
-  const al = await registrarAlumno(BASE, { email: emailAlumno, password: "Alumno-2026", nombre: "Alumno Ronda 7", ciclo: "Secundaria", grado: "1" });
+  const al = await registrarAlumno(BASE, { email: emailAlumno, password: "Alumno-2026", nombre: "Alumno Ronda 7", etapa: "SECUNDARIA", curso: 1 });
   const alumnoId = (await prisma.usuario.findUnique({ where: { email: emailAlumno }, select: { id: true } }))?.id;
   check("(preparación) alumno de Secundaria · 1.er año", al.ok && Boolean(alumnoId), `HTTP ${al.estado}`);
   await prisma.perfilEstudiante.update({ where: { usuarioId: alumnoId }, data: { etapa: "SECUNDARIA", curso: 1, nivelActual: "BASICO" } });

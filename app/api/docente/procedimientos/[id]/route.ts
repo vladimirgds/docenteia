@@ -9,9 +9,11 @@ import {
   fallo,
   leerCuerpo,
   noEncontrado,
+  puedeEscribirEnInstitucion,
   puedeLeerDeInstitucion,
 } from "@/lib/docente/api";
 import { puedeEscribirEjercicio, puedeLeerEjercicio } from "@/lib/docente/bancos";
+import { editaPublicado, esContenidoImportado, importadoPublicado } from "@/lib/docente/importado";
 import {
   leerPasos,
   procedimientoActualizacionSchema,
@@ -65,6 +67,10 @@ export async function PATCH(req: Request, { params }: Contexto) {
     const actual = await prisma.procedimiento.findUnique({ where: { id } });
     // 404, no 403: el procedimiento privado de otro docente no existe para ti.
     if (!actual || !puedeEscribirEjercicio(quien, actual)) return noEncontrado("El procedimiento");
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
+    if (esContenidoImportado(actual) && editaPublicado(actual.estado, datos, ["estado", "confirmarSinVerificar"])) {
+      return importadoPublicado("procedimiento");
+    }
     // Ronda 6: sólo imágenes subidas aquí; las que ya tenía se aceptan siempre.
     if ((datos.imagenes ?? []).some((u) => !actual.imagenes.includes(u) && !imagenPropia(u))) {
       return NextResponse.json({ error: "Las imágenes de apoyo tienen que subirse desde el editor." }, { status: 400 });
@@ -79,7 +85,16 @@ export async function PATCH(req: Request, { params }: Contexto) {
         where: { id: datos.nodoId },
         select: { motor: true, institucionId: true },
       });
-      if (!tema || !puedeLeerDeInstitucion(quien, tema.institucionId)) return noEncontrado("El tema");
+      // Mover al tema destino: en el banco PRIVADO basta con poder leerlo; en
+      // el catálogo, con poder ESCRIBIR en él (la misma regla que al crear y
+      // que en los ejercicios). Si no, un docente movería el catálogo de su
+      // colegio a un tema del catálogo base, que sólo escribe SUPERADMIN.
+      const temaPermitido =
+        tema &&
+        (actual.ambito === "DOCENTE"
+          ? puedeLeerDeInstitucion(quien, tema.institucionId)
+          : puedeEscribirEnInstitucion(quien, tema.institucionId));
+      if (!tema || !temaPermitido) return noEncontrado("El tema");
       motor = tema.motor;
       institucionId = tema.institucionId;
     }
@@ -182,10 +197,14 @@ export async function DELETE(_req: Request, { params }: Contexto) {
   try {
     const p = await prisma.procedimiento.findUnique({
       where: { id },
-      select: { id: true, titulo: true, ambito: true, autorId: true, institucionId: true, imagenes: true },
+      select: { id: true, titulo: true, ambito: true, autorId: true, institucionId: true, imagenes: true, estado: true, metadatos: true },
     });
     if (!p || !puedeLeerEjercicio(permiso.quien, p) || !puedeEscribirEjercicio(permiso.quien, p)) {
       return noEncontrado("El procedimiento");
+    }
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
+    if (esContenidoImportado(p) && p.estado === "PUBLICADO") {
+      return importadoPublicado("procedimiento", "borrar");
     }
     // Ronda 6: si algún alumno ya lo abrió, lo respondió o el tutor se lo
     // mostró de repaso, no se elimina: se archiva.

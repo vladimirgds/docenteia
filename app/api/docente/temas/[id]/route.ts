@@ -10,13 +10,17 @@ import {
   puedeEscribirEnInstitucion,
   puedeLeerDeInstitucion,
 } from "@/lib/docente/api";
+import { dondeEjerciciosVisibles, seleccionTema } from "@/lib/docente/bancos";
+import { editaPublicado, esTemaImportado, importadoPublicado } from "@/lib/docente/importado";
 import { puedeSerPadre, temaActualizacionSchema, type Estado, type Motor } from "@/lib/docente/curriculo";
-import { SELECCION_TEMA, normalizarEtiquetas, reglasParaGuardar } from "@/lib/docente/temas";
+import { normalizarEtiquetas, reglasParaGuardar } from "@/lib/docente/temas";
 import { normalizarLatex } from "@/lib/matematicas";
 import { camposDeValidacion, pasosJson } from "@/lib/docente/ejercicios";
 import { validarEjercicio } from "@/lib/docente/validador";
 import type { Parametro } from "@/lib/docente/parametros";
 import { motivoParaArchivar, tieneActividad, usoDeTemas } from "@/lib/docente/uso-contenido";
+import { motivoParaNoBorrarTema } from "@/lib/docente/borrado-tema";
+import { borrarSiHuerfanas } from "@/lib/imagenes/almacen";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,9 +38,15 @@ export async function GET(_req: Request, { params }: Contexto) {
     const tema = await prisma.nodoConocimiento.findUnique({
       where: { id },
       select: {
-        ...SELECCION_TEMA,
+        // El recuento de ejercicios sigue la misma regla de visibilidad.
+        ...seleccionTema(permiso.quien),
         reglas: { orderBy: { orden: "asc" } },
+        // Sólo los ejercicios que quien pregunta puede ver: el catálogo que le
+        // alcanza y SU banco privado. Los ejercicios privados de otro docente
+        // cuelgan del mismo tema, pero no son suyos (ni su enunciado ni su
+        // respuesta). Misma regla que el listado de ejercicios.
         ejercicios: {
+          where: dondeEjerciciosVisibles(permiso.quien),
           orderBy: { creadoEn: "desc" },
           select: {
             id: true,
@@ -87,6 +97,10 @@ export async function PATCH(req: Request, { params }: Contexto) {
     // materias—.
     if (!puedeEscribirEnInstitucion(permiso.quien, actual.institucionId)) {
       return noEncontrado("El tema");
+    }
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
+    if (esTemaImportado(actual) && editaPublicado(actual.estado, datos)) {
+      return importadoPublicado("tema");
     }
 
     // ── Nunca un tema puede ser su propio antepasado ─────────────────────────
@@ -143,7 +157,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
           // La clave NO se regenera al renombrar: es la referencia estable del
           // tema y hay contenido y enlaces que ya la citan.
         },
-        select: SELECCION_TEMA,
+        select: seleccionTema(permiso.quien),
       });
 
       // ── Reglas: el formulario manda el juego completo ───────────────────────
@@ -264,10 +278,12 @@ export async function PATCH(req: Request, { params }: Contexto) {
 /**
  * Borrado de un tema.
  *
- * Se niega en los dos casos en que borrar destruiría información que no es del
- * docente: cuando cuelgan subtemas (se perderían de vista) y cuando algún
- * alumno ya ha practicado sus ejercicios (se perdería su historial). Para eso
- * está ARCHIVADO, que retira el tema sin romper nada, y así se le dice.
+ * Se niega cuando borrar destruiría información que no es del docente: cuando
+ * cuelgan subtemas (se perderían de vista), cuando algún alumno ya ha
+ * practicado sus ejercicios (se perdería su historial) y, desde R7, cuando el
+ * tema arrastraría contenido que quien borra no podría borrar por separado o
+ * dejaría procedimientos y fichas sin tema (`lib/docente/borrado-tema.ts`).
+ * Para eso está ARCHIVADO, que retira el tema sin romper nada, y así se le dice.
  */
 export async function DELETE(_req: Request, { params }: Contexto) {
   const permiso = await exigirDocente({ escritura: true });
@@ -281,6 +297,8 @@ export async function DELETE(_req: Request, { params }: Contexto) {
       select: {
         id: true,
         titulo: true,
+        clave: true,
+        estado: true,
         institucionId: true,
         _count: { select: { hijos: true, ejercicios: true } },
       },
@@ -288,6 +306,10 @@ export async function DELETE(_req: Request, { params }: Contexto) {
     if (!tema) return noEncontrado("El tema");
     if (!puedeEscribirEnInstitucion(permiso.quien, tema.institucionId)) {
       return noEncontrado("El tema");
+    }
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
+    if (esTemaImportado(tema) && tema.estado === "PUBLICADO") {
+      return importadoPublicado("tema", "borrar");
     }
 
     if (tema._count.hijos > 0) {
@@ -302,31 +324,38 @@ export async function DELETE(_req: Request, { params }: Contexto) {
     const uso = (await usoDeTemas([id])).get(id);
     if (uso && tieneActividad(uso)) return conflicto(motivoParaArchivar(tema.titulo, uso));
 
-    // PMV 3 · HITO 1: el banco privado de OTRO docente no es de quien borra el
-    // tema. Sin esta comprobación, borrar un tema destruiría en silencio el
-    // trabajo privado de los demás docentes del colegio que escribieron en él.
-    // (Sus ejercicios no se cuentan ni se nombran: sólo se dice que existen.)
-    const deOtros = await prisma.ejercicio.count({
-      where: {
-        nodoId: id,
-        ambito: "DOCENTE",
-        OR: [{ autorId: null }, { autorId: { not: permiso.quien.usuarioId } }],
-      },
+    // R7: qué arrastra el borrado se decide DENTRO de la transacción y con el
+    // tema bloqueado. `FOR UPDATE` choca con el `FOR KEY SHARE` que toma la
+    // clave foránea al insertar (o mover) un ejercicio, procedimiento, ficha o
+    // subtema hacia este tema: nada nuevo puede colgarse de él entre la
+    // comprobación y el borrado (antes, un ejercicio privado creado en ese
+    // hueco se borraba sin mirar de quién era). Sólo se borran los ejercicios
+    // revisados, por id; si algo no se puede llevar por delante, no se borra
+    // nada (ver lib/docente/borrado-tema.ts).
+    type Borrado = { motivo: string } | { motivo?: undefined; borrados: number; imagenes: (string | null)[] };
+    const resultado = await prisma.$transaction(async (tx): Promise<Borrado> => {
+      await tx.$queryRaw`SELECT "id" FROM "nodos_conocimiento" WHERE "id" = ${id} FOR UPDATE`;
+      const hijos = await tx.nodoConocimiento.count({ where: { padreId: id } });
+      if (hijos > 0) {
+        return { motivo: `"${tema.titulo}" tiene ${hijos} subtema(s). Muévelos o bórralos antes, o archiva el tema.` };
+      }
+      const ejercicios = await tx.ejercicio.findMany({
+        where: { nodoId: id },
+        select: { id: true, ambito: true, autorId: true, institucionId: true, metadatos: true, informeValidacion: true, imagenUrl: true },
+      });
+      const procedimientos = await tx.procedimiento.count({ where: { nodoId: id } });
+      const fichas = await tx.fichaMetodo.count({ where: { nodoId: id } });
+      const motivo = motivoParaNoBorrarTema(permiso.quien, tema.titulo, ejercicios, { procedimientos, fichas });
+      if (motivo) return { motivo };
+
+      await tx.ejercicio.deleteMany({ where: { nodoId: id, id: { in: ejercicios.map((e) => e.id) } } });
+      await tx.nodoConocimiento.delete({ where: { id } });
+      return { borrados: ejercicios.length, imagenes: ejercicios.map((e) => e.imagenUrl) };
     });
-    if (deOtros > 0) {
-      return conflicto(
-        `"${tema.titulo}" contiene ejercicios del banco privado de otros docentes y no se puede borrar. Archívalo: se retira del temario y su trabajo se conserva.`,
-      );
-    }
+    if (resultado.motivo !== undefined) return conflicto(resultado.motivo);
+    await borrarSiHuerfanas(resultado.imagenes);
 
-    await prisma.$transaction([
-      // Los ejercicios se borran explícitamente: la relación es SetNull, así que
-      // sin esto se quedarían en el banco huérfanos y sin tema.
-      prisma.ejercicio.deleteMany({ where: { nodoId: id } }),
-      prisma.nodoConocimiento.delete({ where: { id } }),
-    ]);
-
-    return NextResponse.json({ borrado: true, ejercicios: tema._count.ejercicios });
+    return NextResponse.json({ borrado: true, ejercicios: resultado.borrados });
   } catch (e) {
     return fallo(e, "docente/temas:borrar");
   }

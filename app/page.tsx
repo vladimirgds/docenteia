@@ -4,14 +4,12 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { INICIO_POR_ROL } from "@/lib/rbac";
-import { registroPublicoAbierto } from "@/lib/registro";
 
 export default async function Portada() {
   const sesion = await auth();
 
   // Con la sesión abierta no hay portada que enseñar: cada rol tiene su sitio.
   if (sesion?.user) redirect(INICIO_POR_ROL[sesion.user.rol]);
-  const registroAbierto = registroPublicoAbierto();
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 px-6 py-16">
@@ -30,20 +28,14 @@ export default async function Portada() {
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
-        {registroAbierto && (
-          <Button asChild size="lg">
-            <Link href="/registro">Crear cuenta de estudiante</Link>
-          </Button>
-        )}
-        <Button asChild size="lg" variant={registroAbierto ? "outline" : "default"}>
+        <Button asChild size="lg">
           <Link href="/login">Iniciar sesión</Link>
         </Button>
       </div>
 
       <p className="max-w-md text-center text-sm text-muted-foreground">
-        {registroAbierto
-          ? "Al crear tu cuenta harás una evaluación breve de cinco preguntas que determina tu punto de partida."
-          : "Las cuentas las crea la administración de tu colegio."}
+        El acceso es sólo con cuentas asignadas por tu colegio. Si aún no
+        tienes la tuya, pide acceso a tu docente o coordinador.
       </p>
     </main>
   );

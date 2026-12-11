@@ -142,9 +142,9 @@ comprobarlos.
 
 #### A. Flujo funcional: registro → diagnóstico → nivel → persistencia
 
-1. Entra en `/registro` y crea una cuenta de estudiante (en local, con
-   `REGISTRO_PUBLICO="true"` en `.env`: el registro público está cerrado por
-   defecto y las cuentas las crea la administración).
+1. Como administrador, crea una cuenta de estudiante en `/admin/usuarios`
+   (el registro público está cerrado: las cuentas sólo las asigna el colegio)
+   y entra con ella en `/login`.
 2. Al terminar entras directamente en la **evaluación diagnóstica** (5 preguntas).
 3. Responde y pulsa *Terminar evaluación*: el servidor corrige, aplica la regla
    de corte (0-2 Básico · 3-4 Intermedio · 5 Avanzado) y muestra el **nivel**.
@@ -481,13 +481,11 @@ Esa combinación no utiliza las tablas `Account`/`Session`/`VerificationToken`
 del adaptador de base de datos, así que no están en el esquema: no son tablas
 muertas, sencillamente no intervienen.
 
-El registro público está **cerrado** salvo `REGISTRO_PUBLICO="true"`
-(`/registro` muestra un aviso y `POST /api/registro` responde 403): las cuentas
-las crea el administrador o el gestor académico. Abierto, crea **siempre**
-usuarios `ESTUDIANTE`. El rol nunca se
-acepta desde el cuerpo de la petición: un registro abierto que permita elegir
-`ADMIN` es una escalada de privilegios servida en bandeja. Los perfiles docente
-y administrador los crea la semilla o un administrador.
+El registro público está **cerrado** sin excepción (T10): `/registro` lleva a
+`/login?aviso=registro-cerrado` y `/api/registro` responde 410 sin leer el
+cuerpo ni tocar la base. No hay variable, cabecera ni modo que lo reabra. Las
+cuentas las crea el administrador (`/admin/usuarios`) o el gestor académico del
+colegio; el rol nunca se acepta de quien no está autorizado a asignarlo.
 
 ---
 

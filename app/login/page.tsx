@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
+import { Info } from "lucide-react";
+
 import { FormularioLogin } from "@/components/formulario-login";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Card,
   CardContent,
@@ -12,7 +15,16 @@ import {
 
 export const metadata: Metadata = { title: "Iniciar sesión" };
 
-export default function PaginaLogin() {
+export default async function PaginaLogin({
+  searchParams,
+}: {
+  searchParams: Promise<{ aviso?: string | string[] }>;
+}) {
+  // Quien llega desde un enlace antiguo de registro ve por qué no puede
+  // crearse la cuenta (T10: login cerrado, sólo cuentas asignadas).
+  const { aviso } = await searchParams;
+  const registroCerrado = aviso === "registro-cerrado";
+
   return (
     <main className="flex min-h-screen items-center justify-center px-6 py-12">
       <Card className="w-full max-w-md">
@@ -22,15 +34,24 @@ export default function PaginaLogin() {
             Accede con tu correo y contraseña.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          {registroCerrado && (
+            <Alert data-aviso="registro-cerrado">
+              <Info className="h-4 w-4" />
+              <AlertDescription>
+                El registro público está cerrado. Tu cuenta la crea tu colegio:
+                pide acceso a tu docente o coordinador.
+              </AlertDescription>
+            </Alert>
+          )}
           {/* useSearchParams obliga a un límite de Suspense en Next 15. */}
           <Suspense fallback={<p className="text-sm text-muted-foreground">Cargando…</p>}>
             <FormularioLogin />
           </Suspense>
         </CardContent>
-        {/* Sin enlaces a «Regístrate como estudiante» ni a los tutoriales
-            (10/12/2026): el registro público está cerrado y las cuentas las
-            crea la administración. /ayuda sigue en la cabecera, ya con sesión. */}
+        {/* Sin «¿No tienes cuenta?» ni «Mira los tutoriales» (ronda 7,
+            10/12/2026): el registro está cerrado (T10) y /ayuda se abre desde
+            la cabecera, ya con sesión. */}
       </Card>
     </main>
   );

@@ -36,6 +36,10 @@
     "qa:todo": "npm test",
     "legacy:start": "node server.js",
     "qa:paso1": "node qa/paso1.mjs",
+    "qa:t10-registro-cerrado": "node qa/t10-registro-cerrado.mjs",
+    "qa:t11-capacidad": "node --experimental-transform-types --no-warnings qa/t11-capacidad.mjs",
+    "qa:t11-1-concurrencia-pg": "node --experimental-transform-types --no-warnings qa/t11-1-concurrencia-pg.mjs",
+    "qa:t11-1-admin-capacidad-nav": "node qa/t11-1-admin-capacidad-nav.mjs",
     "qa:hito1": "node qa/hito1.mjs",
     "qa:matematicas": "node qa/matematicas.mjs",
     "qa:diagnostico-nivel": "node qa/diagnostico-nivel.mjs",
@@ -56,7 +60,15 @@
     "qa:pmv3-h3a": "node qa/pmv3-h3a-analogia.mjs",
     "qa:pmv3-h3b": "node qa/pmv3-h3b-profesor.mjs",
     "qa:pmv3-h4": "node --experimental-strip-types --no-warnings qa/pmv3-h4-habilidades.mjs",
-    "qa:pmv3-h5b-consumo": "node --experimental-strip-types --no-warnings qa/pmv3-h5b-consumo.mjs"
+    "qa:pmv3-h5b-consumo": "node --experimental-strip-types --no-warnings qa/pmv3-h5b-consumo.mjs",
+    "qa:ingesta-puente": "node --experimental-strip-types --no-warnings qa/ingesta-puente.mjs",
+    "qa:ingesta-importador": "node --experimental-strip-types --no-warnings qa/ingesta-importador.mjs",
+    "qa:ingesta-tipos-prisma": "node --experimental-strip-types --no-warnings qa/ingesta-tipos-prisma.mjs",
+    "qa:ingesta-bd-pglite": "node --experimental-strip-types --no-warnings qa/ingesta-bd-pglite.mjs",
+    "qa:ingesta-admin": "node --experimental-strip-types --no-warnings qa/ingesta-admin.mjs",
+    "qa:s1-autorizacion": "node --experimental-transform-types --no-warnings qa/s1-autorizacion.mjs",
+    "qa:revision-curricular": "node --experimental-transform-types --no-warnings qa/revision-curricular.mjs",
+    "qa:revision-curricular-http": "node --experimental-strip-types --no-warnings qa/revision-curricular-http.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.2.1",
