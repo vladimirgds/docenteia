@@ -10,7 +10,8 @@ import { ResultadoTarea } from "@/components/estudiante/resultado-tarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cursoDelPerfil, describirCurso } from "@/lib/curriculo/etapas";
-import { temasDisponiblesPara } from "@/lib/leccion/disponibles";
+import { idsDelSubarbol, temasDisponiblesPara } from "@/lib/leccion/disponibles";
+import { dondeProcedimientosDelAlumno } from "@/lib/docente/procedimientos-servidor";
 import { puedeEntregar, type DetalleEjercicio } from "@/lib/docente/aulas";
 import { temaPorMotor } from "@/lib/leccion/temas";
 
@@ -136,17 +137,24 @@ export default async function PaginaLeccion({
     // FIJO y ya conocido de `Ejercicio`, así que se resuelve con su propia
     // pantalla, mucho más simple: sin avatar, sin voz, sin teoría.
     if (tarea.ejercicioIds.length > 0) {
-      const ejercicios = await prisma.ejercicio.findMany({
+      // Del CONGELADO al asignar (PMV 3 · HITO 1): lo que el alumno resuelve es lo
+      // que valía al asignar la tarea, no lo que tenga hoy el banco. El orden es
+      // el que se guardó al asignar.
+      const congelados = await prisma.tareaEjercicio.findMany({
+        where: { tareaId: tarea.id },
+        orderBy: { orden: "asc" },
+        select: { ejercicioId: true, enunciado: true, imagenUrl: true },
+      });
+      const niveles = await prisma.ejercicio.findMany({
         where: { id: { in: tarea.ejercicioIds } },
-        select: { id: true, enunciado: true, nivel: true },
+        select: { id: true, nivel: true },
       });
-      // El orden es el de `ejercicioIds` —el que se guardó al asignar—, no el
-      // que devuelva la consulta.
-      const porId = new Map(ejercicios.map((e) => [e.id, e]));
-      const ordenados = tarea.ejercicioIds.flatMap((id) => {
-        const e = porId.get(id);
-        return e ? [e] : [];
-      });
+      const nivelPorId = new Map(niveles.map((e) => [e.id, e.nivel]));
+      const ordenados = congelados.flatMap((c) =>
+        c.ejercicioId
+          ? [{ id: c.ejercicioId, enunciado: c.enunciado, imagenUrl: c.imagenUrl, nivel: nivelPorId.get(c.ejercicioId) ?? tarea.dificultad ?? "BASICO" }]
+          : [],
+      );
 
       return (
         <TareaDeBanco
@@ -189,7 +197,21 @@ export default async function PaginaLeccion({
     redirect("/estudiante/nivel-educativo");
   }
 
-  const { temas } = await temasDisponiblesPara(alumno);
+  // Al alumno, sólo el temario base y el de su colegio; quien abre la lección
+  // para verla (docente, administrador) ve todo lo publicado.
+  const esAlumno = sesion.user.rol === "ESTUDIANTE";
+  const { temas, sinMotor, consultado } = await temasDisponiblesPara(alumno, esAlumno ? sesion.user.id : undefined);
+
+  // Temas SIN MOTOR: cuántas explicaciones publicadas (pizarra) tiene cada uno,
+  // contando las de sus subtemas, entre las que este alumno puede abrir.
+  const temasSinMotor = await Promise.all(
+    sinMotor.map(async (t) => ({
+      ...t,
+      explicaciones: await prisma.procedimiento
+        .count({ where: { AND: [{ nodoId: { in: await idsDelSubarbol(t.id) } }, esAlumno ? dondeProcedimientosDelAlumno(sesion.user.id) : { estado: "PUBLICADO" }] } })
+        .catch(() => 0),
+    })),
+  );
   const motoresPermitidos = temas.map((t) => t.tema);
 
   // El catálogo de reglas se carga entero (son unas pocas decenas) y la
@@ -273,15 +295,18 @@ export default async function PaginaLeccion({
     }
   }
 
-  if (temas.length === 0) {
+  // Sólo se ofrecen los temas activos (publicados) en la base: si no hay
+  // ninguno para su curso, o no se pudo consultar, se dice tal cual.
+  if (temas.length === 0 && temasSinMotor.length === 0) {
     return (
-      <div className="space-y-3">
-        <h1 className="text-2xl font-bold">Todavía no hay temas para tu curso</h1>
+      <div className="space-y-3" data-testid="leccion-sin-temas">
+        <h1 className="text-2xl font-bold">
+          {consultado ? "Todavía no hay temas para tu curso" : "No se pudieron cargar los temas"}
+        </h1>
         <p className="text-muted-foreground">
-          No hay ningún tema publicado para {describirCurso(alumno.etapa, alumno.curso)}. Tu
-          profesorado puede publicarlos desde el panel docente; si acabas de instalar la
-          aplicación, ejecuta la semilla:{" "}
-          <code className="rounded bg-muted px-1 py-0.5">npm run db:seed</code>
+          {consultado
+            ? `Aún no hay temas publicados para ${describirCurso(alumno.etapa, alumno.curso)}. Cuando tu profesor publique uno, aparecerá aquí.`
+            : "Hubo un problema al consultar los temas de tu curso. Vuelve a cargar la página en unos minutos."}
         </p>
       </div>
     );
@@ -290,6 +315,7 @@ export default async function PaginaLeccion({
   return (
     <Aula
       temas={temas}
+      temasSinMotor={temasSinMotor}
       reglas={reglas}
       progreso={progreso}
       curso={describirCurso(alumno.etapa, alumno.curso)}

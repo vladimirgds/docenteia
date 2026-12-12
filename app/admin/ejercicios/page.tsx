@@ -76,6 +76,7 @@ export default async function PaginaEjerciciosAdmin() {
     plantilla: e.plantilla,
     parametros: Array.isArray(e.parametros) ? (e.parametros as unknown as ParametroFormulario[]) : [],
     pistas: e.pistas,
+    imagenUrl: e.imagenUrl,
     nivel: e.nivel,
     motor: e.motor,
     etapa: e.etapa,
@@ -86,6 +87,9 @@ export default async function PaginaEjerciciosAdmin() {
     nodoId: e.nodoId,
     nodo: e.nodo,
     autor: e.autor,
+    institucionId: e.institucionId,
+    ambito: e.ambito,
+    revisadoEn: e.revisadoEn ? e.revisadoEn.toISOString() : null,
   }));
 
   return (
@@ -101,7 +105,7 @@ export default async function PaginaEjerciciosAdmin() {
           </p>
         </div>
 
-        <GestorEjercicios temas={temasVista} ejercicios={ejerciciosVista} puedeEditar />
+        <GestorEjercicios temas={temasVista} ejercicios={ejerciciosVista} puedeEditar rol="SUPERADMIN" />
       </main>
     </div>
   );

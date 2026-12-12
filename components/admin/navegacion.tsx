@@ -22,9 +22,11 @@ import { cn } from "@/lib/utils";
  */
 const SECCIONES = [
   { href: "/admin", titulo: "Estado", exacta: true },
+  { href: "/admin/colegios", titulo: "Colegios" },
   { href: "/admin/usuarios", titulo: "Usuarios" },
   { href: "/admin/ejercicios", titulo: "Ejercicios" },
   { href: "/admin/temas", titulo: "Temas" },
+  { href: "/admin/revision", titulo: "Revisión curricular" },
   { href: "/admin/aulas", titulo: "Aulas" },
   { href: "/admin/auditoria", titulo: "Auditoría" },
   { href: "/docente", titulo: "Panel Docente" },

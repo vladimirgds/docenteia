@@ -1,6 +1,7 @@
 "use client";
 
 import type { EtapaEducativa } from "@prisma/client";
+import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -65,7 +66,7 @@ interface Props {
 // Mismo criterio que `rolUsaInstitucion` en lib/admin/usuarios.ts: un
 // SUPERADMIN también puede vincularse a un colegio, para crear aulas o
 // entrar a un panel institucional con su propia cuenta.
-const USA_INSTITUCION = new Set(["DOCENTE", "DIRECTOR", "SUPERADMIN"]);
+const USA_INSTITUCION = new Set(["DOCENTE", "DIRECTOR", "GESTOR", "SUPERADMIN"]);
 
 /**
  * "3.B Control de Accesos y Gestión de Usuarios" (HITO 4 — cierre PMV2):
@@ -202,12 +203,16 @@ export function GestorUsuarios({ miPropioId }: Props) {
   // institución se vincula después, en la tabla de abajo, igual que ya hace
   // un docente—. SUPERADMIN se queda fuera a propósito: ver el comentario de
   // `crearUsuarioSchema`.
+  // El gestor académico (ronda 6) usa este mismo formulario: mismos tres
+  // campos, y también se vincula a su colegio en la tabla de abajo.
   const [creandoDirector, setCreandoDirector] = useState(false);
+  const [cargoNuevo, setCargoNuevo] = useState<"DIRECTOR" | "GESTOR">("DIRECTOR");
+  const nombreCargo = cargoNuevo === "GESTOR" ? "gestor académico" : "director";
   const [nuevoDirector, setNuevoDirector] = useState({ nombre: "", email: "", password: "" });
 
   const crearDirector = () => {
-    if (!nuevoDirector.nombre.trim()) return setAviso({ tono: "mal", texto: "El director necesita un nombre." });
-    if (!nuevoDirector.email.trim()) return setAviso({ tono: "mal", texto: "El director necesita un correo." });
+    if (!nuevoDirector.nombre.trim()) return setAviso({ tono: "mal", texto: `El ${nombreCargo} necesita un nombre.` });
+    if (!nuevoDirector.email.trim()) return setAviso({ tono: "mal", texto: `El ${nombreCargo} necesita un correo.` });
     if (nuevoDirector.password.length < 8) {
       return setAviso({ tono: "mal", texto: "La contraseña debe tener al menos 8 caracteres." });
     }
@@ -215,13 +220,13 @@ export function GestorUsuarios({ miPropioId }: Props) {
     iniciar(async () => {
       const r = await pedir("/api/admin/usuarios", {
         metodo: "POST",
-        cuerpo: { ...nuevoDirector, nombre: nuevoDirector.nombre.trim(), email: nuevoDirector.email.trim(), rol: "DIRECTOR" },
+        cuerpo: { ...nuevoDirector, nombre: nuevoDirector.nombre.trim(), email: nuevoDirector.email.trim(), rol: cargoNuevo },
       });
       setGuardandoAlta(false);
       if (r.ok) {
         setNuevoDirector({ nombre: "", email: "", password: "" });
         setCreandoDirector(false);
-        setAviso({ tono: "ok", texto: `Director "${nuevoDirector.nombre.trim()}" creado. Vincúlalo a una institución en la tabla de abajo.` });
+        setAviso({ tono: "ok", texto: `${cargoNuevo === "GESTOR" ? "Gestor académico" : "Director"} "${nuevoDirector.nombre.trim()}" creado. Vincúlalo a una institución en la tabla de abajo.` });
         cargar();
       } else {
         setAviso({ tono: "mal", texto: r.error });
@@ -229,38 +234,8 @@ export function GestorUsuarios({ miPropioId }: Props) {
     });
   };
 
-  // ── Formulario de Colegios (cierre HITO 4, observación del cliente: ──────
-  // "garantizar que cada institución tenga su propio currículo
-  // independiente"). Antes de este formulario NO había ningún sitio desde el
-  // que dar de alta un segundo colegio —la semilla trae uno solo—, así que el
-  // aislamiento por institución no tenía con qué probarse más allá de él.
-  const [creandoInstitucion, setCreandoInstitucion] = useState(false);
-  const [nuevaInstitucion, setNuevaInstitucion] = useState({ nombre: "", codigoModular: "" });
-
-  const crearInstitucion = () => {
-    if (!nuevaInstitucion.nombre.trim()) {
-      return setAviso({ tono: "mal", texto: "El colegio necesita un nombre." });
-    }
-    setGuardandoAlta(true);
-    iniciar(async () => {
-      const r = await pedir("/api/admin/instituciones", {
-        metodo: "POST",
-        cuerpo: {
-          nombre: nuevaInstitucion.nombre.trim(),
-          codigoModular: nuevaInstitucion.codigoModular.trim() || undefined,
-        },
-      });
-      setGuardandoAlta(false);
-      if (r.ok) {
-        setNuevaInstitucion({ nombre: "", codigoModular: "" });
-        setCreandoInstitucion(false);
-        setAviso({ tono: "ok", texto: `Colegio "${nuevaInstitucion.nombre.trim()}" creado. Ya aparece en los selectores de institución.` });
-        cargar();
-      } else {
-        setAviso({ tono: "mal", texto: r.error });
-      }
-    });
-  };
+  // Los colegios (alta, edición, ubicación y logo) tienen su propio módulo,
+  // /admin/colegios: «Crear colegio» lleva allí con el formulario ya abierto.
 
   // ── Formulario de Alumnos: entidad maestra, con su etapa/curso ya ────────
   // listos de una vez si el administrador los sabe —si no, el propio
@@ -321,46 +296,33 @@ export function GestorUsuarios({ miPropioId }: Props) {
         <Button variant="outline" size="sm" onClick={() => setCreandoDocente((v) => !v)}>
           {creandoDocente ? "Cancelar" : "Crear docente"}
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setCreandoDirector((v) => !v)}>
-          {creandoDirector ? "Cancelar" : "Crear director"}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setCreandoDirector((v) => !(v && cargoNuevo === "DIRECTOR"));
+            setCargoNuevo("DIRECTOR");
+          }}
+        >
+          {creandoDirector && cargoNuevo === "DIRECTOR" ? "Cancelar" : "Crear director"}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setCreandoDirector((v) => !(v && cargoNuevo === "GESTOR"));
+            setCargoNuevo("GESTOR");
+          }}
+        >
+          {creandoDirector && cargoNuevo === "GESTOR" ? "Cancelar" : "Crear gestor académico"}
         </Button>
         <Button variant="outline" size="sm" onClick={() => setCreandoAlumno((v) => !v)}>
           {creandoAlumno ? "Cancelar" : "Crear alumno"}
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setCreandoInstitucion((v) => !v)}>
-          {creandoInstitucion ? "Cancelar" : "Crear colegio"}
+        <Button asChild variant="outline" size="sm">
+          <Link href="/admin/colegios?nuevo=1">Crear colegio</Link>
         </Button>
       </div>
-
-      {creandoInstitucion && (
-        <Card>
-          <CardContent className="space-y-3 pt-6">
-            <p className="text-sm font-medium">Formulario de Colegios</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="nueva-institucion-nombre">Nombre</Label>
-                <Input
-                  id="nueva-institucion-nombre"
-                  placeholder="Colegio San Martín"
-                  value={nuevaInstitucion.nombre}
-                  onChange={(e) => setNuevaInstitucion({ ...nuevaInstitucion, nombre: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="nueva-institucion-codigo">Código del Ministerio (opcional)</Label>
-                <Input
-                  id="nueva-institucion-codigo"
-                  value={nuevaInstitucion.codigoModular}
-                  onChange={(e) => setNuevaInstitucion({ ...nuevaInstitucion, codigoModular: e.target.value })}
-                />
-              </div>
-            </div>
-            <Button onClick={crearInstitucion} disabled={guardandoAlta}>
-              Crear colegio
-            </Button>
-          </CardContent>
-        </Card>
-      )}
 
       {creandoDocente && (
         <Card>
@@ -406,7 +368,12 @@ export function GestorUsuarios({ miPropioId }: Props) {
       {creandoDirector && (
         <Card>
           <CardContent className="space-y-3 pt-6">
-            <p className="text-sm font-medium">Formulario de Directores</p>
+            <p className="text-sm font-medium">{cargoNuevo === "GESTOR" ? "Formulario de Gestores académicos" : "Formulario de Directores"}</p>
+            {cargoNuevo === "GESTOR" && (
+              <p className="text-xs text-muted-foreground">
+                Crea aulas, registra docentes y matricula o importa alumnos de su colegio. No ve calificaciones, progreso ni libretas.
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label htmlFor="nuevo-director-nombre">Nombre</Label>
@@ -421,7 +388,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
                 <Input
                   id="nuevo-director-email"
                   type="email"
-                  placeholder="director@colegio.edu"
+                  placeholder={cargoNuevo === "GESTOR" ? "gestion@colegio.edu" : "director@colegio.edu"}
                   value={nuevoDirector.email}
                   onChange={(e) => setNuevoDirector({ ...nuevoDirector, email: e.target.value })}
                 />
@@ -438,7 +405,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
               </div>
             </div>
             <Button onClick={crearDirector} disabled={guardandoAlta}>
-              Crear director
+              {cargoNuevo === "GESTOR" ? "Crear gestor académico" : "Crear director"}
             </Button>
           </CardContent>
         </Card>

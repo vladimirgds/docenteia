@@ -9,8 +9,9 @@ import {
   type TemaVista,
 } from "@/components/docente/gestor-curriculo";
 import { prisma } from "@/lib/prisma";
+import { SIN_USO, usoDeTemas } from "@/lib/docente/uso-contenido";
 import { puedeEditarCurriculo } from "@/lib/rbac";
-import { SELECCION_TEMA } from "@/lib/docente/temas";
+import { autorizacionDeSesion, seleccionTema } from "@/lib/docente/bancos";
 import type { Estado } from "@/lib/docente/curriculo";
 
 export const metadata: Metadata = { title: "Currículo · Panel docente" };
@@ -40,10 +41,14 @@ export default async function PaginaCurriculo() {
     }),
     prisma.nodoConocimiento.findMany({
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
-      select: SELECCION_TEMA,
+      // El recuento de ejercicios no cuenta los bancos privados ajenos.
+      select: seleccionTema(autorizacionDeSesion(sesion?.user)),
       take: 500,
     }),
   ]);
+
+  // Ronda 6: con actividad de alumnos o tareas, la pantalla ofrece «Archivar» en vez de «Eliminar».
+  const uso = await usoDeTemas(temas.map((t) => t.id));
 
   const materiasVista: MateriaVista[] = materias.map((m) => ({
     id: m.id,
@@ -76,6 +81,7 @@ export default async function PaginaCurriculo() {
     reglas: t._count.reglas,
     ejercicios: t._count.ejercicios,
     hijos: t._count.hijos,
+    uso: uso.get(t.id) ?? SIN_USO,
   }));
 
   return (

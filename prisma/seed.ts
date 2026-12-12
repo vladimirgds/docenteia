@@ -10,6 +10,14 @@
  *
  * Es idempotente: se puede ejecutar las veces que haga falta.
  *   npm run db:seed
+ *
+ * EN CADA DESPLIEGUE (`--despliegue`, lo usa `npm run vercel-build`) sólo
+ * siembra el contenido de demostración —temario base, reglas, banco maestro,
+ * colegio y cuentas de demostración— si la instalación es NUEVA (sin ningún
+ * usuario). En una instalación en uso sólo sincroniza el banco del
+ * diagnóstico: lo que el administrador borró o archivó (temas, ejercicios,
+ * colegios, cuentas) no puede volver a aparecer, ni volver a «publicado», por
+ * el mero hecho de desplegar una versión nueva.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -26,6 +34,7 @@ import {
 import { adaptarCatalogo, type ReglaOficial } from "../lib/leccion/reglas.ts";
 import { bancoDeEjercicios } from "../src/lsgPrompt.js";
 import { resolverEjercicio } from "../lib/leccion/correccion.ts";
+import { esClaveImportada, esEjercicioImportado } from "../lib/ingesta/semilla.ts";
 
 const prisma = new PrismaClient();
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -132,8 +141,80 @@ const DEMO = {
   },
 };
 
+/**
+ * Banco de preguntas del diagnóstico (formato oficial del cliente). Se
+ * sincroniza SIEMPRE, también en cada despliegue: es configuración de la
+ * plataforma (viene del JSON del repositorio y no se edita desde ninguna
+ * pantalla), no contenido que el administrador gestione.
+ */
+async function sembrarDiagnostico() {
+  const ruta = join(aqui, "seed-data", "preguntas-diagnostico.json");
+  const oficial = JSON.parse(readFileSync(ruta, "utf8")) as PreguntaOficial[];
+
+  // adaptarBanco valida además lo que sólo se ve mirando el conjunto: claves
+  // repetidas y dos preguntas activas para el mismo tema. Si algo no cuadra,
+  // lanza y la semilla se detiene antes de escribir nada.
+  const preguntas = adaptarBanco(oficial);
+
+  for (const p of preguntas) {
+    await prisma.preguntaDiagnostico.upsert({
+      where: { clave: p.clave },
+      update: {
+        orden: p.orden,
+        tema: p.tema,
+        nivel: p.nivel,
+        etapa: p.etapa,
+        cursoMin: p.cursoMin,
+        enunciado: p.enunciado,
+        opciones: p.opciones,
+        respuestaCorrecta: p.respuestaCorrecta,
+        activa: true,
+      },
+      create: {
+        clave: p.clave,
+        orden: p.orden,
+        tema: p.tema,
+        nivel: p.nivel,
+        etapa: p.etapa,
+        cursoMin: p.cursoMin,
+        enunciado: p.enunciado,
+        opciones: p.opciones,
+        respuestaCorrecta: p.respuestaCorrecta,
+      },
+    });
+  }
+
+  // Lo que ya no está en el fichero deja de estar vigente. Se DESACTIVA en vez
+  // de borrarse: eliminar una pregunta se llevaría por delante, en cascada, las
+  // respuestas de los alumnos que ya la contestaron.
+  const retiradas = await prisma.preguntaDiagnostico.updateMany({
+    where: { clave: { notIn: preguntas.map((p) => p.clave) }, activa: true },
+    data: { activa: false },
+  });
+
+  const porNivel = new Map<string, number>();
+  for (const p of preguntas) {
+    const clave = p.nivel ?? "sin nivel";
+    porNivel.set(clave, (porNivel.get(clave) ?? 0) + 1);
+  }
+  const reparto = [...porNivel].map(([n, c]) => `${c} ${n.toLowerCase()}`).join(" · ");
+  console.log(`  ✓ Diagnóstico: ${preguntas.length} preguntas activas (${reparto})`);
+  if (retiradas.count > 0) {
+    console.log(`    (${retiradas.count} pregunta(s) anterior(es) desactivada(s), historial intacto)`);
+  }
+}
+
 async function main() {
   console.log("→ Sembrando la base de datos…");
+
+  await sembrarDiagnostico();
+
+  if (process.argv.includes("--despliegue") && (await prisma.usuario.count()) > 0) {
+    console.log("  · Instalación en uso: no se recrea el contenido de demostración (temas, reglas,");
+    console.log("    banco maestro, colegio y cuentas). Lo gestiona el administrador desde la plataforma.");
+    console.log("\n  Semilla completada.");
+    return;
+  }
 
   // 1. Materia
   const matematicas = await prisma.materia.upsert({
@@ -145,6 +226,14 @@ async function main() {
 
   // 2. Árbol de conocimiento
   //
+  // T7: el espacio `cneb:` es de la importación curricular. Si una clave de la
+  // semilla cayera ahí, el `upsert` de abajo reescribiría (y publicaría) un
+  // tema importado. Se corta antes de escribir nada.
+  const clavesSemilla = ARBOL.flatMap((r) => [r.clave, ...r.hijos.map((h) => h.clave)]);
+  if (clavesSemilla.some(esClaveImportada)) {
+    throw new Error("La semilla no puede usar claves del espacio de temas importados (cneb:).");
+  }
+
   // Se anota la raíz de cada motor para poder colgar de ella las reglas del
   // catálogo base: en el MVP 2 las reglas pertenecen a un tema, y sin este
   // vínculo el panel docente mostraría el temario de fábrica sin sus reglas.
@@ -203,62 +292,6 @@ async function main() {
   }
   console.log(`  ✓ Árbol de conocimiento: ${nodos} nodos`);
 
-  // 3. Banco de preguntas del diagnóstico (formato oficial del cliente)
-  const ruta = join(aqui, "seed-data", "preguntas-diagnostico.json");
-  const oficial = JSON.parse(readFileSync(ruta, "utf8")) as PreguntaOficial[];
-
-  // adaptarBanco valida además lo que sólo se ve mirando el conjunto: claves
-  // repetidas y dos preguntas activas para el mismo tema. Si algo no cuadra,
-  // lanza y la semilla se detiene antes de escribir nada.
-  const preguntas = adaptarBanco(oficial);
-
-  for (const p of preguntas) {
-    await prisma.preguntaDiagnostico.upsert({
-      where: { clave: p.clave },
-      update: {
-        orden: p.orden,
-        tema: p.tema,
-        nivel: p.nivel,
-        etapa: p.etapa,
-        cursoMin: p.cursoMin,
-        enunciado: p.enunciado,
-        opciones: p.opciones,
-        respuestaCorrecta: p.respuestaCorrecta,
-        activa: true,
-      },
-      create: {
-        clave: p.clave,
-        orden: p.orden,
-        tema: p.tema,
-        nivel: p.nivel,
-        etapa: p.etapa,
-        cursoMin: p.cursoMin,
-        enunciado: p.enunciado,
-        opciones: p.opciones,
-        respuestaCorrecta: p.respuestaCorrecta,
-      },
-    });
-  }
-
-  // Lo que ya no está en el fichero deja de estar vigente. Se DESACTIVA en vez
-  // de borrarse: eliminar una pregunta se llevaría por delante, en cascada, las
-  // respuestas de los alumnos que ya la contestaron.
-  const retiradas = await prisma.preguntaDiagnostico.updateMany({
-    where: { clave: { notIn: preguntas.map((p) => p.clave) }, activa: true },
-    data: { activa: false },
-  });
-
-  const porNivel = new Map<string, number>();
-  for (const p of preguntas) {
-    const clave = p.nivel ?? "sin nivel";
-    porNivel.set(clave, (porNivel.get(clave) ?? 0) + 1);
-  }
-  const reparto = [...porNivel].map(([n, c]) => `${c} ${n.toLowerCase()}`).join(" · ");
-  console.log(`  ✓ Diagnóstico: ${preguntas.length} preguntas activas (${reparto})`);
-  if (retiradas.count > 0) {
-    console.log(`    (${retiradas.count} pregunta(s) anterior(es) desactivada(s), historial intacto)`);
-  }
-
   // 3.5. Catálogo formal de reglas y propiedades
   const rutaReglas = join(aqui, "seed-data", "reglas-matematicas.json");
   const reglas = adaptarCatalogo(
@@ -314,6 +347,7 @@ async function main() {
   };
 
   let sembrados = 0;
+  let importadosIntactos = 0;
   const sinVerificar: string[] = [];
   for (const e of bancoDeEjercicios()) {
     const respuesta = resolverEjercicio(e.enunciado, CLAVE_TEMA[e.tema]);
@@ -321,38 +355,57 @@ async function main() {
       sinVerificar.push(`${e.tema}: ${e.enunciado}`);
       continue;
     }
-    await prisma.ejercicio.upsert({
+    // PMV 3 · HITO 1: ya no hay una clave única global (motor, nivel,
+    // enunciado) que Prisma pueda usar en un `upsert` —sólo hay un índice
+    // PARCIAL para el catálogo maestro, que Prisma no expresa—. Se busca el
+    // ejercicio MAESTRO y se actualiza o se crea. Ojo con el filtro: sin
+    // `ambito: "MAESTRO"`, la semilla podría "adoptar" el ejercicio privado de
+    // un docente que casualmente tenga el mismo enunciado, y moverlo al catálogo.
+    const datosSemilla = {
+      respuestaCorrecta: respuesta,
+      validado: true,
+      estado: "PUBLICADO" as const,
+      nodoId: raicesPorMotor.get(e.tema as TemaEnum) ?? null,
+      ...ALCANCE_POR_MOTOR[e.tema as TemaEnum],
+      metadatos: { nivelMotor: e.nivelMotor },
+    };
+    const existente = await prisma.ejercicio.findFirst({
       where: {
-        motor_nivel_enunciado: {
-          motor: e.tema as Tema,
-          nivel: e.nivel as NivelAcademico,
-          enunciado: e.enunciado,
-        },
-      },
-      update: {
-        respuestaCorrecta: respuesta,
-        validado: true,
-        estado: "PUBLICADO",
-        nodoId: raicesPorMotor.get(e.tema as TemaEnum) ?? null,
-        ...ALCANCE_POR_MOTOR[e.tema as TemaEnum],
-        metadatos: { nivelMotor: e.nivelMotor },
-      },
-      create: {
         motor: e.tema as Tema,
         nivel: e.nivel as NivelAcademico,
         enunciado: e.enunciado,
-        respuestaCorrecta: respuesta,
-        origen: "DETERMINISTA",
-        validado: true,
-        estado: "PUBLICADO",
-        nodoId: raicesPorMotor.get(e.tema as TemaEnum) ?? null,
-        ...ALCANCE_POR_MOTOR[e.tema as TemaEnum],
-        metadatos: { nivelMotor: e.nivelMotor },
+        ambito: "MAESTRO",
       },
+      select: { id: true, metadatos: true, informeValidacion: true },
     });
+    // T7: si ese ejercicio lo creó la importación curricular, es contenido de
+    // un paquete versionado (borrador o no): la semilla no lo publica, no lo
+    // reescribe, no le cambia tema ni alcance. Tampoco crea un duplicado (el
+    // índice `ejercicios_maestro_unico` lo impediría de todos modos).
+    if (existente && esEjercicioImportado(existente)) {
+      importadosIntactos++;
+      continue;
+    }
+    if (existente) {
+      await prisma.ejercicio.update({ where: { id: existente.id }, data: datosSemilla });
+    } else {
+      await prisma.ejercicio.create({
+        data: {
+          motor: e.tema as Tema,
+          nivel: e.nivel as NivelAcademico,
+          enunciado: e.enunciado,
+          origen: "DETERMINISTA",
+          ambito: "MAESTRO",
+          ...datosSemilla,
+        },
+      });
+    }
     sembrados++;
   }
   console.log(`  ✓ Banco de ejercicios: ${sembrados} verificados por el motor`);
+  if (importadosIntactos > 0) {
+    console.log(`    (${importadosIntactos} ya importados desde un paquete curricular: no se tocan)`);
+  }
   if (sinVerificar.length > 0) {
     // Se DECLARA en lugar de guardarlos sin respuesta: un ejercicio que el
     // motor no sabe resolver no puede calificarse, y guardarlo daría por
@@ -402,7 +455,7 @@ async function main() {
   console.log(`    SUPERADMIN → ${DEMO.admin.email} / ${DEMO.admin.password}`);
   console.log(`    DIRECTOR   → ${DEMO.director.email} / ${DEMO.director.password}`);
   console.log(`    DOCENTE    → ${DEMO.docente.email} / ${DEMO.docente.password}`);
-  console.log("    ESTUDIANTE → regístrate en http://localhost:3000/registro\n");
+  console.log("    ESTUDIANTE → lo crea el SUPERADMIN en /admin/usuarios (registro público cerrado)\n");
 }
 
 main()
