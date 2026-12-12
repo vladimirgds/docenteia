@@ -11,6 +11,13 @@ cubre una prueba. Que lo describa un documento no basta.
 Estado a la fecha del commit que añade este archivo (rama
 `feat/ingesta-curriculo-b2b`).
 
+**Actualización 2026-12-12.** El cliente confirmó que la referencia del trabajo
+es el documento «Ingesta Curricular JSON» (IC). Lo que IC ya define
+(Copy-on-Write por docente, generación de SVG, método de extracción, branding,
+DNI) deja de figurar como decisión del cliente y pasa a «pendiente de
+desarrollo». Siguen dependiendo del cliente: material (PDFs, catálogos,
+sílabos), acceso al LLM y la aprobación de las migraciones.
+
 ## Clasificación
 
 | # | Requisito (fuente) | Estado | Evidencia / motivo |
@@ -36,18 +43,20 @@ Estado a la fecha del commit que añade este archivo (rama
 | 19 | Campos fuera del contrato (D7) | **Valor por defecto conservador** | Aviso; estricto = rechazo |
 | 20 | Ids oficiales de capítulo | **Bloqueado: decisión del cliente** | El catálogo recibido no trae `capitulos[]` (D2, T7.1 P4) |
 | 21 | Capítulos con varias competencias y marca de revisión docente | **Bloqueado: decisión del cliente** | D4 |
-| 22 | Copy-on-Write con «Restaurar versión original» (IC §C, Hito 3) | **Bloqueado: decisión del cliente + migración** | ¿Adapta el docente o el colegio? (T7.1 P1); requiere columnas nuevas |
+| 22 | Copy-on-Write con «Restaurar versión original» (IC §C, Hito 3) | **Pendiente: desarrollo + migración** | Definido en IC §C (cliente, 2026-12-12: IC es la referencia): el **docente** edita; se clona con `institucion_id` y `origen_maestro_id`, el original se oculta sólo para ese colegio y se ofrece «Restaurar versión original». Requiere columnas nuevas. Hoy lo importado no se edita en su sitio (`lib/docente/importado.ts`) |
 | 23 | Cambio de motor de un tema y ejercicios privados (mitad pendiente de R7) | **Bloqueado: decisión del cliente** | `S1_AUTORIZACION.md` |
 | 24 | Flujo guardar → validar → publicar por capítulo | **Bloqueado: decisión del cliente** | T7.1 P6; la pantalla no publica |
-| 25 | Importar a la base (botón Admin, una transacción) (IC §A) | **Bloqueado: infraestructura** | Importador T6 y ruta T7 hechos y probados en PGlite, pero desactivados: `ALMACEN = null`, bandera apagada, migración T5 sin aprobar (T7.1 P3) |
+| 25 | Importar a la base (botón «Importar Paquete JSON», una transacción) (IC §A) | **Bloqueado: aprobación de migración (cliente)** | Importador T6 y ruta T7 hechos y probados en PGlite/PostgreSQL desechable, pero desactivados: `ALMACEN = null` (`lib/ingesta/admin-servidor.ts`), bandera de importación apagada, migración T5 sin aprobar. Falta el botón en el panel (sólo hay API). Los `subitems` aún no se guardan |
 | 26 | `prisma/seed-libros.ts` (IC §A) | **Bloqueado: infraestructura** | Depende de la migración y del almacén (25) |
-| 27 | Validador Python en producción | **Bloqueado: infraestructura** | Dónde alojarlo (T7.1 P2) |
-| 28 | Catálogos de Primaria y Superior | **Bloqueado: cliente (material)** | D8: sólo hay Secundaria |
-| 29 | Extracción multimodal de PDFs con LLM (IC §A) | **Bloqueado: infraestructura** | Requiere proveedor/credenciales LLM y presupuesto; no hay código en el repositorio |
-| 30 | Generador programático de SVG (IC §A) | **Bloqueado: decisión del cliente** | Sólo existe la validación (7); alcance pendiente (T7.1 P5) |
-| 31 | Matrícula CSV con `max_alumnos`, licencias (IC §D, Hito 2) | **Implementado** (T11) — salvo aplicar `fecha_expiracion` | Migración aditiva `20261209100000_instituciones_licencia` (`max_alumnos`, `fecha_expiracion`, NULL). Tope aplicado con el colegio bloqueado (`FOR UPDATE`) en las 5 vías de matrícula; CSV todo o nada respecto a la capacidad. Pruebas: `qa/t11-capacidad.mjs` (PGlite y PostgreSQL). T11.1: concurrencia **verificada en PostgreSQL 17 real** (`qa/t11-1-concurrencia-pg.mjs`); el SUPERADMIN edita el tope en `/admin/colegios` (`qa/t11-1-admin-capacidad-nav.mjs`). **Pendiente**: política de expiración; prueba con el pooler de Supabase. Ver `T11_CAPACIDAD_INSTITUCIONAL.md` y `T11_1_CAPACIDAD_ADMINISTRACION.md` |
-| 32 | Smart Auto-Branding (IC §D, Hito 3) | **Bloqueado: infraestructura** | Ídem (columnas de colores/logo) |
-| 33 | **Login cerrado, sin «Crear cuenta de estudiante»** (IC §D, Hito 1; historial del cliente) | **Implementado** (T10) — salvo login por DNI | Servidor: `/api/registro` → 410 sin tocar la BD; `/registro` → `/login?aviso=registro-cerrado` (middleware + página). UI: sin enlaces ni botones de autorregistro; aviso de contacto. Pruebas: `qa/paso1.mjs` §C y `qa/t10-registro-cerrado.mjs`, más navegador. Pendiente: login por **DNI** (sin columna, requiere migración) y enlace «Mira los tutoriales» (conflicto con la capacitación entregada). Ver `T10_LOGIN_CERRADO.md` |
+| 27 | Validador Python en el servidor desplegado | **Implementado** (T14) | Servicio `ingesta/servicio.py` en Render + modo remoto del puente (`INGESTA_VALIDADOR_URL`/`_TOKEN`). Verificado por el cliente en staging (2026-12-12): cap01 0 errores, 31 verificaciones. `qa:ingesta-remoto`, `test_servicio_t14.py`. Ver `T14_SERVICIO_VALIDADOR.md` |
+| 28 | Catálogos de Primaria (5.º–6.º) y Superior (Matemática Básica, Cálculo I/II, Álgebra Lineal) | **Bloqueado: cliente (material)** | D8: sólo hay catálogo oficial de Secundaria. Los archivos por grado recibidos no coinciden con la redacción oficial (el de 4.º está truncado). Superior no tiene CNEB: hacen falta los sílabos |
+| 29 | Extracción multimodal de PDFs (IC §A) | **Pendiente: desarrollo; bloqueado por acceso a LLM y PDFs** | Método definido en IC §A: página → imagen (PyMuPDF/pdf2image), LLM multimodal, descartar material con copyright ajeno, parafrasear problemas verbales. Falta: proveedor/clave/presupuesto del LLM y los PDFs (piloto: Álgebra 1.º). No hay código en el repositorio |
+| 30 | Generador programático de SVG / JSXGraph (IC §A, Hitos 1–2) | **Pendiente: desarrollo** | Definido en IC §A: gráficos < 5 KB, sanitizados, desde parámetros geométricos/conjuntos, íconos neutros (Lucide/Heroicons). Hoy sólo existe la validación (7) |
+| 31 | Matrícula masiva con `max_alumnos`, licencias (IC §D, Hito 2) | **Implementado** (T11) para CSV — **pendiente** XLSX, asignación de grado y aplicar `fecha_expiracion` | Migración aditiva `20261209100000_instituciones_licencia` (`max_alumnos`, `fecha_expiracion`, NULL). Tope aplicado con el colegio bloqueado (`FOR UPDATE`) en las 5 vías de matrícula; CSV todo o nada respecto a la capacidad; contraseña inicial generada. Pruebas: `qa/t11-capacidad.mjs` (PGlite y PostgreSQL); T11.1: concurrencia verificada en PostgreSQL 17 (`qa/t11-1-concurrencia-pg.mjs`); tope editable en `/admin/colegios`. IC pide además Excel (XLSX) y asignar grado; la expiración (T12) está en pausa. Ver `T11_CAPACIDAD_INSTITUCIONAL.md` y `T11_1_CAPACIDAD_ADMINISTRACION.md` |
+| 32 | Smart Auto-Branding (IC §D, Hito 3) | **Pendiente: desarrollo + migración** (logo ya implementado) | Definido en IC §D: columnas `color_primario`, `color_secundario`, `color_superficie_suave`; extractor (node-vibrant/colorthief) con paleta WCAG AA (HSL/OKLCH); variables `--brand-primary`, `--brand-secondary`, `--brand-tint` en el layout; vista previa y 2 variantes. Hoy existe `logo_url` por colegio |
+| 33 | **Login cerrado, sin autocreación** (IC §D, Hito 1) | **Implementado** (T10) — salvo ingreso por DNI | Servidor: `/api/registro` → 410 sin tocar la BD; `/registro` → `/login?aviso=registro-cerrado`. UI: sin «Regístrate» ni «Mira los tutoriales» (retirado al integrar staging, `de74075`); aviso de contacto. Pruebas: `qa/paso1.mjs` §C, `qa/t10-registro-cerrado.mjs`, `qa/pmv3-ronda7.mjs`. **Pendiente**: ingreso con **DNI** (IC lo exige; no hay columna, requiere migración). Ver `T10_LOGIN_CERRADO.md` |
+| 34 | Rol Director/Coordinador: activar/desactivar unidades según su sílabo (IC §C, Hito 3) | **Pendiente: desarrollo** | El rol existe y audita métricas (`/director`, exportaciones), pero no activa ni desactiva unidades |
+| 35 | Ejercicios de opción múltiple | **Bloqueado: decisión del cliente** (fuera de IC) | IC no los define; el capítulo 1 del cliente trae 11. En la conversión de prueba se verificó el valor de la alternativa correcta y se omitieron las alternativas |
 
 ## Incoherencia conocida (D1) — sin cambiar
 
