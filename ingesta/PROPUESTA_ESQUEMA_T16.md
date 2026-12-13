@@ -118,7 +118,7 @@ CREATE UNIQUE INDEX "usuarios_dni_key" ON "usuarios"("dni");
   - Propuesta: **sí, por ahora**. Volverlo opcional cambiaría una columna
     `NOT NULL` existente y la recuperación de contraseña, así que iría en un
     cambio aparte.
-  - Si muchos alumnos no tienen correo, decídmelo y preparo esa propuesta por
+  - Si muchos alumnos no tienen correo, avísame y preparo esa propuesta por
     separado.
 - **Único en toda la plataforma**, no por colegio: un alumno que estudia en
   dos colegios es **una** cuenta, como ya ocurre con el correo.
@@ -293,7 +293,7 @@ puede ver ni tocar los clones de otro.
    correspondiente en `prisma/schema.prisma`.
 2. La pruebo en una base local desechable.
 3. Abro el PR para revisión.
-4. Vosotros la aplicáis en staging; el despliegue la ejecuta.
+4. Ustedes la fusionan a staging; el despliegue la aplica.
 5. Se verifica en staging antes de llevarla a producción.
 
 **Antes de aplicar E en producción** conviene ejecutar esta consulta de sólo
