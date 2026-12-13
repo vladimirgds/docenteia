@@ -40,6 +40,8 @@
     "qa:t11-capacidad": "node --experimental-transform-types --no-warnings qa/t11-capacidad.mjs",
     "qa:t11-1-concurrencia-pg": "node --experimental-transform-types --no-warnings qa/t11-1-concurrencia-pg.mjs",
     "qa:t11-1-admin-capacidad-nav": "node qa/t11-1-admin-capacidad-nav.mjs",
+    "qa:t15-importar-xlsx": "node --experimental-strip-types --no-warnings qa/t15-importar-xlsx.mjs",
+    "qa:t15-importar-xlsx-navegador": "node --experimental-strip-types --no-warnings qa/t15-importar-xlsx-navegador.mjs",
     "qa:hito1": "node qa/hito1.mjs",
     "qa:matematicas": "node qa/matematicas.mjs",
     "qa:diagnostico-nivel": "node qa/diagnostico-nivel.mjs",

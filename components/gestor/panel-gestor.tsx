@@ -506,18 +506,26 @@ function PestanaAlumnos({
   );
 }
 
+/** Bytes → base64 por tramos (sin desbordar la pila con archivos de 1 MB). */
+function aBase64(bytes: Uint8Array): string {
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binario);
+}
+
 function Importar({ aulasActivas, setAviso, recargar }: { aulasActivas: ResumenGestor["aulas"]; setAviso: (a: Aviso) => void; recargar: () => Promise<void> }) {
   const archivo = useRef<HTMLInputElement>(null);
   const [aulaId, setAulaId] = useState(aulasActivas[0]?.id ?? "");
   const [nombreArchivo, setNombreArchivo] = useState("");
-  const [csv, setCsv] = useState("");
+  // CSV como texto o Excel (.xlsx) en base64: el servidor lee los dos igual.
+  const [contenido, setContenido] = useState<{ csv: string } | { xlsx: string } | null>(null);
   const [resultado, setResultado] = useState<ResultadoImportacion | null>(null);
   const [importando, setImportando] = useState(false);
 
   const importar = async () => {
     setImportando(true);
     setResultado(null);
-    const r = await pedir<ResultadoImportacion>("/api/gestor/importar", { metodo: "POST", cuerpo: { csv, aulaId: aulaId || null } });
+    const r = await pedir<ResultadoImportacion>("/api/gestor/importar", { metodo: "POST", cuerpo: { ...contenido, aulaId: aulaId || null } });
     setImportando(false);
     if (!r.ok) return setAviso({ tono: "mal", texto: r.error });
     setResultado(r.datos);
@@ -534,10 +542,10 @@ function Importar({ aulasActivas, setAviso, recargar }: { aulasActivas: ResumenG
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Importar alumnos (CSV)</CardTitle>
+        <CardTitle className="text-base">Importar alumnos (Excel o CSV)</CardTitle>
         <CardDescription>
           Una fila por alumno: nombre, correo, contraseña (opcional: si falta, se genera una) y aula (opcional: código o nombre; si falta, va al aula elegida aquí).
-          Excel: «Guardar como» → CSV.
+          Acepta Excel (.xlsx, primera hoja) o CSV. El grado del alumno es el del aula.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -554,15 +562,20 @@ function Importar({ aulasActivas, setAviso, recargar }: { aulasActivas: ResumenG
             ref={archivo}
             id="importar-archivo"
             type="file"
-            accept=".csv,text/csv,text/plain"
+            accept=".csv,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="sr-only"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
               if (!f) return;
-              if (f.size > 200_000) return setAviso({ tono: "mal", texto: "El archivo es demasiado grande (máx. 200 KB, unos 200 alumnos)." });
+              if (/\.xls$/i.test(f.name)) {
+                return setAviso({ tono: "mal", texto: "Es un Excel antiguo (.xls): guárdalo como «Libro de Excel (.xlsx)» o como CSV." });
+              }
+              const esExcel = /\.xlsx$/i.test(f.name) || f.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+              if (esExcel && f.size > 1024 * 1024) return setAviso({ tono: "mal", texto: "El archivo es demasiado grande (máx. 1 MB)." });
+              if (!esExcel && f.size > 200_000) return setAviso({ tono: "mal", texto: "El archivo es demasiado grande (máx. 200 KB, unos 200 alumnos)." });
               setNombreArchivo(f.name);
-              setCsv(await f.text());
+              setContenido(esExcel ? { xlsx: aBase64(new Uint8Array(await f.arrayBuffer())) } : { csv: await f.text() });
               setResultado(null);
             }}
           />
@@ -573,11 +586,15 @@ function Importar({ aulasActivas, setAviso, recargar }: { aulasActivas: ResumenG
           <Button type="button" variant="ghost" onClick={() => descargar("plantilla-alumnos.csv", PLANTILLA_CSV)}>
             Descargar plantilla
           </Button>
-          <Button type="button" disabled={!csv || importando} onClick={() => void importar()} data-testid="importar-alumnos">
+          <Button type="button" disabled={!contenido || importando} onClick={() => void importar()} data-testid="importar-alumnos">
             {importando ? "Importando…" : "Importar"}
           </Button>
         </div>
-        {nombreArchivo && <p className="text-xs text-muted-foreground">Archivo: {nombreArchivo} · {csv.split(/\r?\n/).filter((l) => l.trim()).length} línea(s)</p>}
+        {nombreArchivo && contenido && (
+          <p className="text-xs text-muted-foreground">
+            Archivo: {nombreArchivo} · {"csv" in contenido ? `${contenido.csv.split(/\r?\n/).filter((l) => l.trim()).length} línea(s)` : "Excel"}
+          </p>
+        )}
 
         {resultado && (
           <div className="space-y-2">

@@ -27,6 +27,7 @@
 //     fila y la prueba pasa aunque no hubiera bloqueo. Sólo con T11_PG_URL
 //     (pool de 10 conexiones) prueba de verdad el `SELECT … FOR UPDATE`.
 
+import ExcelJS from "exceljs";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire, register } from "node:module";
 import path from "node:path";
@@ -339,6 +340,33 @@ try {
     check("sin límite (NULL): el CSV mixto de ronda6 da 2 creados, 1 ya matriculado, 3 errores de fila", rM.status === 200 && sM.creados === 2 && sM.yaMatriculados === 1 && sM.errores === 3, `${rM.status} ${JSON.stringify(sM)}`);
     const f1 = rM.json?.resultados?.find((r) => r.email === correo("csv1"));
     check("  …la contraseña generada vuelve UNA vez (Mate-…) y la cuenta del docente no se toca", f1?.estado === "creado" && f1?.generada === true && /^Mate-/.test(f1?.password ?? "") && (await prisma.usuario.findUnique({ where: { email: correo("docA") } })).rol === "DOCENTE");
+
+    // T15 — el MISMO camino con un Excel (.xlsx): misma lectura, mismo tope, misma transacción.
+    console.log("\n · E2. Importación XLSX (T15)");
+    const xlsx = async (filas) => {
+      const wb = new ExcelJS.Workbook();
+      const hoja = wb.addWorksheet("Alumnos");
+      hoja.addRows(filas);
+      return Buffer.from(await wb.xlsx.writeBuffer()).toString("base64");
+    };
+    const rX = await llamar("gB", R.importar, {
+      xlsx: await xlsx([["Correo", "Nombre", "Aula"], [correo("xlsx1"), "Excel Uno", ""], [{ text: correo("xlsx2"), hyperlink: `mailto:${correo("xlsx2")}` }, "Excel Dos", codigoDe("B1")], ["no-es-correo", "Mal", ""]]),
+      aulaId: id("B1"),
+    });
+    const sX = rX.json?.resumen ?? {};
+    check("Excel en colegio sin límite → 200: 2 creados y 1 error de fila", rX.status === 200 && sX.creados === 2 && sX.errores === 1, `${rX.status} ${rX.texto.slice(0, 200)}`);
+    check("  …el error señala la fila de Excel (4)", rX.json?.resultados?.some((r) => r.estado === "error" && r.linea === 4));
+    const pX = await prisma.usuario.findUnique({ where: { email: correo("xlsx2") }, select: { rol: true, perfilEstudiante: { select: { etapa: true, curso: true } } } });
+    const aulaB1 = await prisma.aula.findUnique({ where: { id: id("B1") }, select: { etapa: true, grado: true } });
+    check("  …ESTUDIANTE con el grado de su aula (IC §D: «asignando Grado y Aula»)", pX?.rol === "ESTUDIANTE" && pX?.perfilEstudiante?.etapa === aulaB1.etapa && pX?.perfilEstudiante?.curso === (aulaB1.etapa ? aulaB1.grado : null));
+
+    const antesX = { u: await prisma.usuario.count(), m: await prisma.matricula.count() };
+    const rX2 = await llamar("gE", R.importar, { xlsx: await xlsx([["nombre", "correo"], ["Excel Lleno", correo("xlsx-lleno")]]), aulaId: id("E1") });
+    check("Excel que NO cabe (E 5/5 + 1) → 409, nada escrito", esCupo(rX2) && (await prisma.usuario.count()) === antesX.u && (await prisma.matricula.count()) === antesX.m && !(await existe("xlsx-lleno")), `${rX2.status}`);
+    const rX3 = await llamar("gB", R.importar, { xlsx: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3, 4]).toString("base64"), aulaId: id("B1") });
+    check("Excel antiguo (.xls) → 400 con instrucción, nada escrito", rX3.status === 400 && /\.xlsx/.test(rX3.json?.error ?? "") && (await prisma.usuario.count()) === antesX.u, `${rX3.status} ${rX3.texto.slice(0, 160)}`);
+    const rX4 = await llamar("gB", R.importar, { csv: "nombre,email\nA,a@x.pe", xlsx: await xlsx([["A", "a@x.pe"]]), aulaId: id("B1") });
+    check("CSV y Excel a la vez → 400", rX4.status === 400);
   }
 
   // ═════════════════════════════════════════════════════════════════════════

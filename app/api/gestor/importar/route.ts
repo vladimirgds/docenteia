@@ -6,6 +6,7 @@ import { fallo, leerCuerpo } from "@/lib/docente/api";
 import { exigirGestor } from "@/lib/gestor/api";
 import { contrasenaInicial, importarGestorSchema, leerCsvAlumnos, MAX_FILAS_IMPORTACION } from "@/lib/gestor/esquemas";
 import { cifrar } from "@/lib/gestor/servidor";
+import { ArchivoExcelNoValido, leerXlsxAlumnos } from "@/lib/gestor/xlsx";
 import { CupoAgotadoError, cuerpoCupoAgotado, esPlazoDeTransaccionAgotado, reservarCupo } from "@/lib/instituciones/capacidad";
 
 export const runtime = "nodejs";
@@ -19,8 +20,10 @@ type Resultado =
   | { linea: number; email: string; nombre: string; estado: "error"; error: string };
 
 /**
- * POST /api/gestor/importar — importa alumnos desde un CSV (nombre, correo,
- * contraseña opcional, aula opcional: código de acceso o nombre).
+ * POST /api/gestor/importar — importa alumnos desde un CSV (`csv`, texto) o un
+ * Excel (`xlsx`, base64; primera hoja) con las mismas columnas: nombre, correo,
+ * contraseña opcional, aula opcional (código de acceso o nombre). El grado del
+ * alumno es el del aula. Ver `lib/gestor/xlsx.ts`.
  *
  *   · correo nuevo            → se crea la cuenta y se matricula;
  *   · correo de un alumno     → se matricula (su contraseña no se toca);
@@ -49,7 +52,18 @@ export async function POST(req: Request) {
   const { institucionId, usuarioId } = permiso.quien;
 
   try {
-    const { filas, errores } = leerCsvAlumnos(cuerpo.datos.csv);
+    let lectura: ReturnType<typeof leerCsvAlumnos>;
+    if (cuerpo.datos.xlsx !== undefined) {
+      try {
+        lectura = await leerXlsxAlumnos(cuerpo.datos.xlsx);
+      } catch (e) {
+        if (e instanceof ArchivoExcelNoValido) return NextResponse.json({ error: e.message }, { status: 400 });
+        throw e;
+      }
+    } else {
+      lectura = leerCsvAlumnos(cuerpo.datos.csv ?? "");
+    }
+    const { filas, errores } = lectura;
     if (filas.length + errores.length === 0) return NextResponse.json({ error: "El archivo no tiene filas de alumnos." }, { status: 400 });
     if (filas.length > MAX_FILAS_IMPORTACION) {
       return NextResponse.json({ error: `Como máximo ${MAX_FILAS_IMPORTACION} alumnos por archivo; divide el archivo e impórtalo en partes.` }, { status: 400 });
