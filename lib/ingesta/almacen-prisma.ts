@@ -102,10 +102,10 @@ export interface TransaccionPrismaImportacion {
     // y no un segundo `findFirst`: Prisma no encaja con firmas sobrecargadas.
     findMany(args: {
       where: { capituloId: string; competenciaId: string; estado: "IMPORTADO"; vigente: false; reemplazadoEn: null };
-      select: { id: true; version: true; sha256: true; tema: true };
+      select: { id: true; version: true; sha256: true; tema: true; resumen: true };
       orderBy: { version: "desc" };
       take: 1;
-    }): Promesa<Array<{ id: string; version: number | null; sha256: string; tema: string | null }>>;
+    }): Promesa<Array<{ id: string; version: number | null; sha256: string; tema: string | null; resumen: unknown }>>;
     create(args: { data: CrearPaquete; select: { id: true } }): Promesa<{ id: string }>;
     update(args: { where: { id: string }; data: { vigente: boolean; reemplazadoEn?: Date } }): Promesa<unknown>;
     // S2: descartar una corrección pendiente (sólo si sigue pendiente).
@@ -120,7 +120,7 @@ export interface TransaccionPrismaImportacion {
       select: { id: true; institucionId: true; paqueteId: true; estado: true };
     }): Promesa<{ id: string; institucionId: string | null; paqueteId: string | null; estado: EstadoContenido } | null>;
     create(args: { data: CrearNodo; select: { id: true } }): Promesa<{ id: string }>;
-    updateMany(args: { where: { id: string; institucionId: null; paqueteId: { not: null } }; data: { titulo: string } }): Promesa<{ count: number }>;
+    updateMany(args: { where: { id: string; institucionId: null; paqueteId: { not: null } }; data: { titulo: string; descripcion: string | null } }): Promesa<{ count: number }>;
   };
   materia: {
     findUnique(args: { where: { codigo: string }; select: { id: true } }): Promesa<{ id: string } | null>;
@@ -223,6 +223,12 @@ async function traducido<T>(fn: () => PromiseLike<T>): Promise<T> {
 
 const MAESTRO = { institucionId: null, ambito: "MAESTRO" } as const;
 
+/** T16: la introducción de una versión viaja en `resumen.introduccion` del paquete. */
+function introduccionDeResumen(resumen: unknown): string | null {
+  const valor = resumen && typeof resumen === "object" ? (resumen as Record<string, unknown>).introduccion : null;
+  return typeof valor === "string" && valor.trim() !== "" ? valor : null;
+}
+
 function operaciones(tx: TransaccionPrismaImportacion): OperacionesTransaccion {
   return {
     async bloquearUnidad(clave) {
@@ -273,9 +279,9 @@ function operaciones(tx: TransaccionPrismaImportacion): OperacionesTransaccion {
       );
       return r.id;
     },
-    async actualizarTituloNodo(nodoId, titulo) {
+    async actualizarTituloNodo(nodoId, titulo, descripcion) {
       await traducido(() =>
-        tx.nodoConocimiento.updateMany({ where: { id: nodoId, institucionId: null, paqueteId: { not: null } }, data: { titulo } }),
+        tx.nodoConocimiento.updateMany({ where: { id: nodoId, institucionId: null, paqueteId: { not: null } }, data: { titulo, descripcion } }),
       );
     },
     async crearProcedimiento(d: DatosProcedimiento) {
@@ -422,12 +428,12 @@ function operaciones(tx: TransaccionPrismaImportacion): OperacionesTransaccion {
       const [p] = await traducido(() =>
         tx.paqueteCurricular.findMany({
           where: { capituloId, competenciaId, estado: "IMPORTADO", vigente: false, reemplazadoEn: null },
-          select: { id: true, version: true, sha256: true, tema: true },
+          select: { id: true, version: true, sha256: true, tema: true, resumen: true },
           orderBy: { version: "desc" },
           take: 1,
         }),
       );
-      return p ? { id: p.id, version: p.version ?? 0, sha256: p.sha256, tema: p.tema ?? "" } : null;
+      return p ? { id: p.id, version: p.version ?? 0, sha256: p.sha256, tema: p.tema ?? "", introduccion: introduccionDeResumen(p.resumen) } : null;
     },
     async miembrosDePaquete(paqueteId): Promise<MiembroPaquete[]> {
       const filas = await traducido(() =>

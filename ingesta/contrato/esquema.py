@@ -84,6 +84,7 @@ _TITULO = 200
 _KATEX = 500       # = Limites.max_longitud de T1/T2
 _VOZ = 2000        # = Limites.max_longitud_locucion de T2
 _SVG = 5120        # A3: < 5 KB
+_INTRODUCCION = 1200  # decisión del cliente (13-12-2026): 3 a 5 oraciones
 
 _ORDEN = Campo("entero", minimo=1, citable=True, descripcion="Posición (1, 2, 3…) única en su lista.")
 _SVG_OPCIONAL = Campo(
@@ -141,6 +142,15 @@ UNIDAD = Campo(
         "etapa": Campo("texto", max_longitud=60, citable=True, descripcion="Etapa (`Secundaria`); debe ser la del catálogo."),
         "grado_minimo": Campo("texto", patron=r"^[1-9]\.º Grado$", citable=True, descripcion="Grado (`1.º Grado`); determina el ciclo según el catálogo."),
         "tema": Campo("texto", max_longitud=_TITULO, descripcion="Título del tema (1 tema = 1 capítulo)."),
+        "introduccion": Campo(
+            "texto",
+            requerido=False,
+            nulable=True,
+            max_longitud=_INTRODUCCION,
+            fuente="IC",
+            descripcion="Introducción descriptiva del tema (3 a 5 oraciones, español natural, sin LaTeX), "
+            "antes de métodos, procedimientos y ejercicios. Clave opcional. Se guarda en la descripción del tema.",
+        ),
         "activo_por_defecto": Campo("booleano", citable=True, descripcion="El cliente indicó que un tema nuevo nace activo (`true`)."),
         "tiene_motor": Campo("booleano", citable=True, descripcion="Vinculado a un motor determinista."),
         "motor_id": Campo("texto", nulable=True, patron=r"^[a-z][a-z0-9_]{0,63}$", citable=True, condicion="requerido no nulo si `tiene_motor` es true", descripcion="Clave del motor (clave requerida; `null` sólo sin motor)."),

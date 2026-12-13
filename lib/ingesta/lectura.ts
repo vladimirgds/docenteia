@@ -93,6 +93,8 @@ export const paqueteLeido = z.object({
     etapa: texto,
     grado_minimo: texto,
     tema: texto,
+    // T16 (cliente, 13-12-2026): introducción del tema, opcional.
+    introduccion: z.string().nullable().optional(),
     activo_por_defecto: z.boolean(),
     tiene_motor: z.boolean(),
     motor_id: z.string().nullable(),

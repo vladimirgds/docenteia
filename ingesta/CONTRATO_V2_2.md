@@ -58,6 +58,7 @@ catálogo se lee en tiempo de ejecución desde una ruta local.
 | `etapa` | texto | sí | no | La del catálogo (`Secundaria` para «Educación Secundaria») | Otra → `etapa_no_cubierta_por_catalogo`. Primaria y Superior no tienen catálogo todavía. |
 | `grado_minimo` | texto | sí | no | `^[1-9]\.º Grado$` (`1.º Grado`) | Debe figurar en los ciclos del catálogo (`grado_no_admitido`); de ahí se **deduce el ciclo** (Ciclo VI / VII), que el contrato no trae. |
 | `tema` | texto | sí | no | ≤ 200 | Título del tema/capítulo. |
+| `introduccion` | texto | **no** | sí | ≤ 1200 | *T16, decisión del cliente (13-12-2026).* Introducción descriptiva del tema: 3 a 5 oraciones en español natural, **sin LaTeX** (se valida como locución, T2). Fuera de 3–5 oraciones → advertencia `conteo_insuficiente` / `conteo_excesivo`. Se guarda en la descripción del tema (`NodoConocimiento.descripcion`) y se muestra antes de métodos, procedimientos y ejercicios. Clave opcional. |
 | `activo_por_defecto` | booleano | sí | no | | El cliente indicó que un tema nuevo nace activo: `false` → advertencia `activo_por_defecto_falso`. |
 | `tiene_motor` | booleano | sí | no | | |
 | `motor_id` | texto | sí | sí | `^[a-z][a-z0-9_]{0,63}$` | No nulo si `tiene_motor` es `true` (`campo_nulo`); con `false` se advierte si trae valor. |
