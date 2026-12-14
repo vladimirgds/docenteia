@@ -19,6 +19,7 @@ import {
 } from "@/lib/docente/aulas";
 import { ETIQUETA_NIVEL_CURRICULO, NIVELES, type Nivel } from "@/lib/docente/curriculo";
 import { cn } from "@/lib/utils";
+import { FICHAS_METODO_RETIRADAS } from "@/lib/docente/modulos-retirados";
 
 export interface AulaOpcion {
   id: string;
@@ -89,7 +90,7 @@ export function FormularioTarea({ aulas, temas, aulaIdInicial }: Props) {
   const [fichas, setFichas] = useState<{ id: string; titulo: string }[]>([]);
   const [fichaId, setFichaId] = useState("");
   useEffect(() => {
-    if (!usaBanco) {
+    if (!usaBanco || FICHAS_METODO_RETIRADAS) {
       setFichas([]);
       setFichaId("");
       return;
@@ -289,6 +290,8 @@ export function FormularioTarea({ aulas, temas, aulaIdInicial }: Props) {
                   />
                   Elegir ejercicios manualmente
                 </label>
+                {/* T17: la ficha de método es del módulo Métodos, retirado por el cliente. */}
+                {!FICHAS_METODO_RETIRADAS && (
                 <div className="space-y-1.5 pt-2">
                   <Label htmlFor="tarea-ficha">Ficha de método (opcional)</Label>
                   <Select id="tarea-ficha" value={fichaId} onChange={(e) => setFichaId(e.target.value)}>
@@ -304,6 +307,7 @@ export function FormularioTarea({ aulas, temas, aulaIdInicial }: Props) {
                     ficha. Se usa la versión publicada hoy: editarla después no cambia esta tarea.
                   </p>
                 </div>
+                )}
               </>
             )}
           </div>

@@ -253,6 +253,23 @@ function PestanaAulas({ datos, pendiente, ejecutar }: { datos: ResumenGestor; pe
                       >
                         {a.activa ? "Desactivar" : "Activar"}
                       </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive"
+                        disabled={pendiente}
+                        data-testid="eliminar-aula-gestor"
+                        onClick={() => {
+                          const aviso =
+                            `¿Eliminar «${a.nombre}»? Esta acción no se puede deshacer.\n\n` +
+                            (a.alumnos > 0 ? `Se quitarán las ${a.alumnos} matrícula(s) del aula (las cuentas de los alumnos se conservan). ` : "") +
+                            "Si el aula ya tiene trabajo de alumnos, no se eliminará: desactívala para conservar el historial.";
+                          if (!window.confirm(aviso)) return;
+                          ejecutar(() => pedir(`/api/gestor/aulas/${a.id}`, { metodo: "DELETE" }), `${a.nombre} eliminada.`);
+                        }}
+                      >
+                        Eliminar
+                      </Button>
                     </td>
                   </tr>
                 ))}
