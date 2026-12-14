@@ -376,7 +376,7 @@ async function main() {
         enunciado: e.enunciado,
         ambito: "MAESTRO",
       },
-      select: { id: true, metadatos: true, informeValidacion: true },
+      select: { id: true, metadatos: true, informeValidacion: true, paqueteId: true },
     });
     // T7: si ese ejercicio lo creó la importación curricular, es contenido de
     // un paquete versionado (borrador o no): la semilla no lo publica, no lo

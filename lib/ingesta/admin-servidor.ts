@@ -4,6 +4,8 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 
+import { crearAlmacenPrisma } from "./almacen-prisma.ts";
+
 import {
   ingestaHabilitada,
   type DependenciasRutaIngesta,
@@ -20,22 +22,16 @@ import { validarPaqueteCurricular } from "./servidor.ts";
  *   (`INGESTA_CURRICULAR_HABILITADA`); el navegador no la ve ni la cambia.
  * - El validador es el puente T4 (`validarPaqueteCurricular`): no hay un
  *   segundo validador.
- * - ALMACÉN: `null` A PROPÓSITO. El importador necesita las tablas del
- *   borrador de esquema (`PaqueteCurricular`, `paqueteId`…), que todavía NO
- *   están en `prisma/schema.prisma` ni en el cliente generado. Mientras tanto
- *   la previsualización funciona (valida y describe, sin escribir) y la
- *   importación responde 503 `persistencia_no_disponible`. Cuando el esquema
- *   esté aprobado, migrado y verificado en staging, la activación es una
- *   línea (ver ingesta/T7_IMPORTACION_ADMIN.md §9):
- *
- *       almacen: crearAlmacenPrisma(prisma),
- *
- *   Hoy esa línea no compila (el cliente actual no encaja en
- *   `ClientePrismaImportacion`), y así debe ser: nada de `as any` ni SQL a mano.
+ * - ALMACÉN: Prisma real (T18). El bloque A del esquema (`PaqueteCurricular`,
+ *   `paqueteId`…) lo aprobó el cliente el 14-12-2026 y está en la migración
+ *   `20261215100000_paquetes_curriculares`. El cliente generado encaja en
+ *   `ClientePrismaImportacion` sin `as any` (lo comprueba
+ *   `qa/ingesta-tipos-prisma.mjs`). La función sigue APAGADA salvo que el
+ *   servidor tenga `INGESTA_CURRICULAR_HABILITADA=true`.
  * - Auditoría: `LogAuditoria` (ya existe). Sólo metadatos; nunca el paquete.
  */
 
-const ALMACEN: AlmacenImportacion | null = null;
+const ALMACEN: AlmacenImportacion = crearAlmacenPrisma(prisma);
 
 const ACCIONES: Record<string, string> = {
   "previsualizar:importable": "INGESTA_PREVISUALIZADA",

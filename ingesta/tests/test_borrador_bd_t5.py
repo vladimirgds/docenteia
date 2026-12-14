@@ -1,8 +1,13 @@
 """T5 — comprobaciones estáticas del borrador de migración (sin base de datos).
 
 Garantizan que la propuesta A sigue siendo lo que dice ESQUEMA_BD_T5.md:
-aditiva, no destructiva y NO incorporada todavía al historial ejecutable de
-Prisma (que `vercel-build` aplica solo con `prisma migrate deploy`).
+aditiva y no destructiva.
+
+T18: el cliente aprobó el bloque A el 14-12-2026 y ya está en el historial
+ejecutable de Prisma como `20261215100000_paquetes_curriculares` (que
+`vercel-build` aplica con `prisma migrate deploy`). Ahora se comprueba que se
+adoptó UNA sola vez, con el SQL idéntico al borrador revisado, y las tablas
+«existentes» son las de las migraciones ANTERIORES a ella.
 
 Desde T6 el borrador incluye controles de acceso para la tabla NUEVA (RLS sin
 políticas y REVOKE a `anon`/`authenticated` en un bloque `DO` que comprueba
@@ -22,6 +27,7 @@ BORRADOR = RAIZ / "ingesta" / "bd_t5" / "A_paquetes_curriculares.sql"
 DIFF = RAIZ / "ingesta" / "bd_t5" / "A_schema_prisma.diff"
 ESQUEMA = RAIZ / "prisma" / "schema.prisma"
 MIGRACIONES = RAIZ / "prisma" / "migrations"
+MIGRACION_A = MIGRACIONES / "20261215100000_paquetes_curriculares" / "migration.sql"
 TABLAS_NUEVAS = ("paquetes_curriculares", "paquete_curricular_ejercicios")
 
 
@@ -48,19 +54,33 @@ def sentencias(sql: str) -> list[str]:
 def tablas_existentes() -> set[str]:
     tablas = set()
     for archivo in MIGRACIONES.glob("*/migration.sql"):
+        if archivo == MIGRACION_A:
+            continue
         tablas |= set(re.findall(r'CREATE TABLE "([a-z_]+)"', archivo.read_text(encoding="utf-8")))
     return tablas
 
 
-def test_el_borrador_no_esta_en_el_historial_ejecutable():
-    assert BORRADOR.exists() and DIFF.exists()
+def _cuerpo(sql: str) -> str:
+    sql = sql.replace("\r\n", "\n")
+    return sql[sql.index("-- CreateEnum"):]
+
+
+def test_el_borrador_esta_adoptado_una_sola_vez_y_sin_cambios():
+    assert BORRADOR.exists() and DIFF.exists() and MIGRACION_A.exists()
     assert MIGRACIONES not in BORRADOR.parents
+    # Es la última migración y la única que crea las tablas nuevas.
+    carpetas = sorted(p.name for p in MIGRACIONES.iterdir() if p.is_dir() and p.name[:1].isdigit())
+    assert carpetas[-1] == MIGRACION_A.parent.name, carpetas[-3:]
     for archivo in MIGRACIONES.glob("*/migration.sql"):
+        if archivo == MIGRACION_A:
+            continue
         for tabla in TABLAS_NUEVAS:
             assert tabla not in archivo.read_text(encoding="utf-8"), archivo.parent.name
+    # El SQL ejecutable es EXACTAMENTE el revisado: sólo cambia la cabecera.
+    assert _cuerpo(MIGRACION_A.read_text(encoding="utf-8")) == _cuerpo(BORRADOR.read_text(encoding="utf-8"))
     esquema = ESQUEMA.read_text(encoding="utf-8")
-    for nombre in ("PaqueteCurricular", "EstadoPaquete", "paqueteId", "capacidadCneb", "PaqueteEjercicio", "AccionEjercicioPaquete"):
-        assert nombre not in esquema, f"{nombre} ya está en schema.prisma sin su migración"
+    for nombre in ("model PaqueteCurricular", "enum EstadoPaquete", "paqueteId", "capacidadCneb", "model PaqueteEjercicio", "enum AccionEjercicioPaquete"):
+        assert nombre in esquema, f"{nombre} falta en schema.prisma"
 
 
 def test_el_borrador_no_tiene_sql_destructivo():

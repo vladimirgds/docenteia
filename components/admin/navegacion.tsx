@@ -26,6 +26,7 @@ const SECCIONES = [
   { href: "/admin/usuarios", titulo: "Usuarios" },
   { href: "/admin/ejercicios", titulo: "Ejercicios" },
   { href: "/admin/temas", titulo: "Temas" },
+  { href: "/admin/importar", titulo: "Importar paquete" },
   { href: "/admin/revision", titulo: "Revisión curricular" },
   { href: "/admin/aulas", titulo: "Aulas" },
   { href: "/admin/auditoria", titulo: "Auditoría" },
