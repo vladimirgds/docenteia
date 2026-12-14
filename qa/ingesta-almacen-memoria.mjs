@@ -193,9 +193,9 @@ export function crearAlmacenMemoria({ bloqueo = true, fallos = {} } = {}) {
           escribir("nodos", { ...clonar(d), id, institucionId: null });
           return id;
         },
-        async actualizarTituloNodo(nodoId, titulo) {
+        async actualizarTituloNodo(nodoId, titulo, descripcion) {
           const n = trabajo.nodos.get(nodoId);
-          if (n && n.institucionId === null && n.paqueteId !== null) escribir("nodos", { ...n, titulo });
+          if (n && n.institucionId === null && n.paqueteId !== null) escribir("nodos", { ...n, titulo, descripcion });
         },
         async crearProcedimiento(d) {
           await pausa();
@@ -278,7 +278,8 @@ export function crearAlmacenMemoria({ bloqueo = true, fallos = {} } = {}) {
           const p = [...trabajo.paquetes.values()].find(
             (x) => x.capituloId === capituloId && x.competenciaId === competenciaId && x.estado === "IMPORTADO" && !x.vigente && !x.reemplazadoEn,
           );
-          return p ? { id: p.id, version: p.version, sha256: p.sha256, tema: p.tema ?? "" } : null;
+          const intro = p?.resumen?.introduccion;
+          return p ? { id: p.id, version: p.version, sha256: p.sha256, tema: p.tema ?? "", introduccion: typeof intro === "string" ? intro : null } : null;
         },
         async miembrosDePaquete(paqueteId) {
           await pausa();

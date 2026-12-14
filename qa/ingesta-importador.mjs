@@ -1262,6 +1262,47 @@ console.log("\n · S2. Corrección de una unidad PUBLICADA → BORRADOR pendient
     && b.almacen.instantanea().paquetes.find((q) => q.id === rb.paqueteId).vigente, ver(rb));
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+console.log("\n · T16. `unidad.introduccion` → descripción del tema (decisión del cliente, 13-12-2026)");
+{
+  const INTRO = "En este tema trabajaremos ecuaciones. Primero veremos el método. Después practicarás.";
+  const conIntro = (intro, tema) => {
+    const p = paquete(tema ? { tema } : {});
+    p.unidad.introduccion = intro;
+    return p;
+  };
+
+  const e = entorno();
+  await e.importar(texto(conIntro(`  ${INTRO}  `)));
+  check("importar con introducción → el tema la guarda como descripción (sin espacios de borde)", e.almacen.instantanea().nodos[0].descripcion === INTRO);
+  const sin = entorno();
+  await sin.importar(texto(paquete()));
+  check("sin introducción (clave ausente) → descripción null", sin.almacen.instantanea().nodos[0].descripcion === null);
+  const vacia = entorno();
+  await vacia.importar(texto(conIntro("   ")));
+  check("introducción en blanco → descripción null", vacia.almacen.instantanea().nodos[0].descripcion === null);
+
+  // Unidad en BORRADOR: la corrección se aplica al momento, también la introducción.
+  await e.importar(texto(conIntro("Nueva introducción del tema. Tiene tres oraciones. Esta es la última.", "Tema sintético corregido")));
+  check("corrección directa (unidad en BORRADOR) → introducción nueva", e.almacen.instantanea().nodos[0].descripcion === "Nueva introducción del tema. Tiene tres oraciones. Esta es la última.");
+  await e.importar(texto(paquete({ tema: "Tema sin introducción" })));
+  check("  …una versión SIN introducción la quita (el paquete es la fuente)", e.almacen.instantanea().nodos[0].descripcion === null);
+
+  // Unidad PUBLICADA: la corrección espera en borrador y se aplica al publicar.
+  const pub = entorno();
+  await pub.importar(texto(conIntro(INTRO)), { estadoInicial: "PUBLICADO" });
+  const v2 = await pub.importar(texto(conIntro("Introducción corregida. Con tres oraciones. Lista para publicar.", "Tema sintético corregido")));
+  check("unidad PUBLICADA: la introducción nueva NO se ve mientras la corrección está pendiente",
+    v2.pendientePublicacion === true && pub.almacen.instantanea().nodos[0].descripcion === INTRO, ver(v2));
+  const p = await publicarCorreccionPendiente(
+    { capituloId: v2.identidad.capituloId, competenciaId: v2.identidad.competenciaId, paqueteId: v2.paqueteId },
+    SUPERADMIN, { almacen: pub.almacen, ahora: () => AHORA },
+  );
+  const nodo = pub.almacen.instantanea().nodos[0];
+  check("  …al publicar, el tema toma la introducción y el título nuevos", p.estado === "publicado"
+    && nodo.descripcion === "Introducción corregida. Con tres oraciones. Lista para publicar." && nodo.titulo === "Tema sintético corregido", JSON.stringify({ estado: p.estado, codigo: p.codigo }));
+}
+
 console.log(`\nImportador T6 (simulado, sin base de datos): ${ok} correctas, ${fallos.length} fallidas`);
 if (fallos.length) {
   for (const f of fallos) console.log(`  ✗ ${f}`);

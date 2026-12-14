@@ -518,6 +518,8 @@ async function persistir(
       politicaLote: c.opciones.politicaLote,
       motorFuente: c.motorFuente,
       validacion: c.informe.resumen,
+      // T16: una corrección en borrador aplica su introducción al publicarse.
+      introduccion: plan.nodo.descripcion,
     },
     informe: {
       errores: c.informe.errores,
@@ -537,13 +539,14 @@ async function persistir(
     } else {
       // Una unidad en BORRADOR (nadie la ve) se corrige directamente.
       if (nodo.estado !== "ARCHIVADO") estado = nodo.estado;
-      await tx.actualizarTituloNodo(nodoId, plan.nodo.titulo);
+      await tx.actualizarTituloNodo(nodoId, plan.nodo.titulo, plan.nodo.descripcion);
     }
   } else {
     const materiaId = await tx.materiaPorCodigo(c.opciones.codigoMateria);
     nodoId = await tx.crearNodo({
       clave,
       titulo: plan.nodo.titulo,
+      descripcion: plan.nodo.descripcion,
       materiaId,
       motor: c.motor,
       etapa: plan.nodo.etapa,
@@ -712,7 +715,7 @@ export async function publicarCorreccionPendiente(
 
       await tx.archivarProcedimientosDePaquete(vigente.id, cuando);
       await tx.publicarProcedimientosDePaquete(pendiente.id, estado);
-      await tx.actualizarTituloNodo(nodo.id, pendiente.tema);
+      await tx.actualizarTituloNodo(nodo.id, pendiente.tema, pendiente.introduccion);
       await tx.retirarVigencia(vigente.id, cuando);
       await tx.marcarVigente(pendiente.id);
       await tx.auditar({

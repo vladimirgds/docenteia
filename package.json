@@ -40,6 +40,8 @@
     "qa:t11-capacidad": "node --experimental-transform-types --no-warnings qa/t11-capacidad.mjs",
     "qa:t11-1-concurrencia-pg": "node --experimental-transform-types --no-warnings qa/t11-1-concurrencia-pg.mjs",
     "qa:t11-1-admin-capacidad-nav": "node qa/t11-1-admin-capacidad-nav.mjs",
+    "qa:t15-importar-xlsx": "node --experimental-strip-types --no-warnings qa/t15-importar-xlsx.mjs",
+    "qa:t15-importar-xlsx-navegador": "node --experimental-strip-types --no-warnings qa/t15-importar-xlsx-navegador.mjs",
     "qa:hito1": "node qa/hito1.mjs",
     "qa:matematicas": "node qa/matematicas.mjs",
     "qa:diagnostico-nivel": "node qa/diagnostico-nivel.mjs",
@@ -67,6 +69,7 @@
     "qa:ingesta-bd-pglite": "node --experimental-strip-types --no-warnings qa/ingesta-bd-pglite.mjs",
     "qa:ingesta-admin": "node --experimental-strip-types --no-warnings qa/ingesta-admin.mjs",
     "qa:ingesta-remoto": "node --experimental-strip-types --no-warnings qa/ingesta-remoto.mjs",
+    "qa:t16-graficos-svg": "node --experimental-strip-types --no-warnings qa/t16-graficos-svg.mjs",
     "qa:s1-autorizacion": "node --experimental-transform-types --no-warnings qa/s1-autorizacion.mjs",
     "qa:revision-curricular": "node --experimental-transform-types --no-warnings qa/revision-curricular.mjs",
     "qa:revision-curricular-http": "node --experimental-strip-types --no-warnings qa/revision-curricular-http.mjs"

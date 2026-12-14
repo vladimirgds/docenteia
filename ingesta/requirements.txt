@@ -6,5 +6,10 @@ mpmath==1.3.0
 # Servicio HTTP del validador (Render): `gunicorn servicio:app` (ver servicio.py).
 gunicorn==23.0.0
 
+# Piloto de extracción (T16): página del PDF → PNG. Licencias BSD-3/Apache-2.0
+# y MIT-CMU (no PyMuPDF, que es AGPL). El modelo se llama con urllib: sin SDK.
+pypdfium2==5.15.2
+pillow==13.0.0
+
 # Sólo para las pruebas automáticas (ingesta/tests).
 pytest==9.2.0

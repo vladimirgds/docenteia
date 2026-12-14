@@ -83,6 +83,7 @@ CONTEOS_POR_DEFECTO: Mapping[str, ReglaConteo] = {
     "niveles_dificultad": ReglaConteo(3, None, ADVERTENCIA, "ejercicios en Básico, Intermedio y Avanzado (IC)", "D5"),
     "pistas": ReglaConteo(3, 3, ADVERTENCIA, "3 pistas escalonadas por ejercicio (IC)", "D5"),
     "oraciones_explicacion": ReglaConteo(2, 3, ADVERTENCIA, "explicación de 2–3 oraciones (IC)", "D5"),
+    "oraciones_introduccion": ReglaConteo(3, 5, ADVERTENCIA, "introducción del tema de 3–5 oraciones (cliente, 13-12-2026)"),
 }
 
 
@@ -235,6 +236,21 @@ class _Validador:
         if texto is None:
             return
         self._locucion_texto(texto, ruta_clave(ruta, clave), huecos)
+
+    def _introduccion(self, unidad: dict) -> None:
+        """`unidad.introduccion` (opcional): voz sin LaTeX y de 3 a 5 oraciones.
+
+        Decisión del cliente (13-12-2026): una introducción descriptiva al
+        inicio de cada tema. Fuera de 3–5 oraciones es una ADVERTENCIA
+        (`conteo_*`: calidad editorial, no rompe nada); la notación simbólica la juzga T2
+        igual que en cualquier otra locución.
+        """
+        texto = _texto(unidad, "introduccion")
+        if texto is None or self._ya_fallo("$.unidad.introduccion"):
+            return
+        self._locucion_texto(texto, "$.unidad.introduccion")
+        oraciones = [o for o in _RE_ORACION.findall(texto) if o.strip()]
+        self._conteo("oraciones_introduccion", len(oraciones), "$.unidad.introduccion", "oraciones")
 
     def _ya_fallo(self, ruta: str) -> bool:
         """El campo ya tiene un error estructural: no se repite el diagnóstico."""
@@ -402,6 +418,7 @@ class _Validador:
                                esperado=digito.group(0), encontrado=self._codigo_grado)
 
         if isinstance(unidad, dict):
+            self._introduccion(unidad)
             if unidad.get("tiene_motor") is True and "motor_id" in unidad and unidad.get("motor_id") is None:
                 self.rec.error("campo_nulo", CONTRATO, "$.unidad.motor_id", "`tiene_motor` es true: falta la clave del motor")
             if unidad.get("tiene_motor") is False and isinstance(unidad.get("motor_id"), str):

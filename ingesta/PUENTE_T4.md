@@ -142,6 +142,13 @@ contra el directorio de trabajo del servidor (la raíz del proyecto).
 | `INGESTA_MAX_SALIDA_BYTES` | `8388608` (8 MiB) | 64 KiB – 32 MiB |
 | `INGESTA_MAX_CONCURRENCIA` | `2` | 1 – 8 |
 | `INGESTA_MAX_EN_COLA` | `8` | 0 – 100 |
+| `INGESTA_VALIDADOR_URL` | — (modo local) | URL `https` del servicio T14; `http` sólo para localhost |
+| `INGESTA_VALIDADOR_TOKEN` | — | ≥ 32 caracteres; obligatoria si hay URL |
+
+Con `INGESTA_VALIDADOR_URL` el puente pasa a **modo remoto** (T14): envía el
+paquete al servicio `ingesta/servicio.py` y no usa `INGESTA_PYTHON`,
+`INGESTA_LANZADOR` ni `INGESTA_CATALOGO_CNEB`, porque el catálogo vive en el
+servicio. Ver [T14_SERVICIO_VALIDADOR.md](T14_SERVICIO_VALIDADOR.md).
 
 Un valor fuera de rango no se corrige en silencio: toda validación devuelve
 `configuracion_invalida` y el servidor registra qué variable falla (nunca su valor).
@@ -214,17 +221,22 @@ extremo usa el `.venv` del proyecto y tarda unos segundos por validación.
 
 ## 9. Requisitos de producción
 
+> **Resuelto en T14.** Donde el servidor Node no tiene Python (Vercel), la
+> validación corre en un servicio aparte (`ingesta/servicio.py`, en Render) y
+> el puente lo llama en modo remoto. Configuración y riesgos en
+> [T14_SERVICIO_VALIDADOR.md](T14_SERVICIO_VALIDADOR.md). Lo que sigue aplica
+> al **modo local** (un host con Node y Python a la vez).
+
 - **Python 3.12 + SymPy 1.14.0** (`ingesta/requirements.txt`) instalados en el
   mismo host que el servidor Node, y `INGESTA_PYTHON` apuntando a ese intérprete.
-- **Vercel (funciones serverless): no sirve tal cual.** El runtime de Node no
-  incluye Python ni SymPy. Habría que ejecutar la validación en un servicio
-  aparte, y esa decisión está fuera de T4.
-- **Render (servicio Node):** el entorno Node no garantiza Python 3.12. Hay que
-  instalar el venv en el *build* (o usar una imagen Docker con Python y Node) y
-  comprobarlo en un despliegue de prueba. **Bloqueo de despliegue por resolver
-  antes de exponer la validación.**
+- **Vercel (funciones serverless):** el runtime de Node no incluye Python ni
+  SymPy. Hay que usar el modo remoto (T14).
+- **Render como servicio Node:** el entorno Node no garantiza Python 3.12.
+  Habría que instalar el venv en el *build* o usar una imagen Docker con Python
+  y Node. El modo remoto evita ese problema.
 - El catálogo CNEB debe estar en el servidor como archivo local, fuera del
-  repositorio, con `INGESTA_CATALOGO_CNEB` apuntando a él.
+  repositorio, con `INGESTA_CATALOGO_CNEB` apuntando a él. En modo remoto va en
+  el servicio, como Secret File.
 - Cada validación usa CPU durante segundos, porque SymPy corre en un proceso
   hijo por lote. Ajusta `INGESTA_MAX_CONCURRENCIA` a los núcleos disponibles.
 

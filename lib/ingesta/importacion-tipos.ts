@@ -300,6 +300,8 @@ export interface DatosIntento {
 export interface DatosNodo {
   clave: string;
   titulo: string;
+  /** `unidad.introduccion` (T16), o null. */
+  descripcion: string | null;
   materiaId: string | null;
   motor: Tema | null;
   etapa: EtapaEducativa;
@@ -440,6 +442,8 @@ export interface CorreccionPendiente {
   sha256: string;
   /** Título de la unidad en esta versión (se aplica al publicar). */
   tema: string;
+  /** Introducción de la unidad en esta versión (T16; se aplica al publicar). */
+  introduccion: string | null;
 }
 
 /** S2 · Lo que una versión registró de cada ejercicio (`paquete_curricular_ejercicios`). */
@@ -483,7 +487,11 @@ export interface OperacionesTransaccion {
   materiaPorCodigo(codigo: string): Promise<string | null>;
   crearPaquete(datos: DatosPaquete): Promise<string>;
   crearNodo(datos: DatosNodo): Promise<string>;
-  actualizarTituloNodo(nodoId: string, titulo: string): Promise<void>;
+  /**
+   * Título y descripción (introducción, T16) de una unidad del catálogo que ya
+   * existe. El paquete es la fuente: una versión sin introducción la quita.
+   */
+  actualizarTituloNodo(nodoId: string, titulo: string, descripcion: string | null): Promise<void>;
   crearProcedimiento(datos: DatosProcedimiento): Promise<string>;
   crearEjercicio(datos: DatosEjercicio): Promise<string>;
   /**

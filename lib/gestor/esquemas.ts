@@ -61,15 +61,26 @@ export type EntradaMatricularGestor = z.infer<typeof matricularGestorSchema>;
 
 export const estadoUsuarioGestorSchema = z.object({ activo: z.boolean() });
 
-// ── Importación de alumnos (CSV) ─────────────────────────────────────────────
+// ── Importación de alumnos (CSV o Excel) ─────────────────────────────────────
 
 export const MAX_FILAS_IMPORTACION = 200;
+/** Tamaño máximo del .xlsx (IC §D: «vía Excel/CSV»), antes de codificarlo en base64. */
+export const MAX_BYTES_XLSX = 1024 * 1024;
 
-export const importarGestorSchema = z.object({
-  csv: z.string().min(1, "El archivo está vacío.").max(200_000, "El archivo es demasiado grande."),
-  /** Aula para las filas que no dicen la suya. */
-  aulaId: z.string().trim().min(1).nullable().optional(),
-});
+export const importarGestorSchema = z
+  .object({
+    csv: z.string().min(1, "El archivo está vacío.").max(200_000, "El archivo es demasiado grande.").optional(),
+    /** Libro de Excel (.xlsx) en base64; se lee en el servidor (`lib/gestor/xlsx.ts`). */
+    xlsx: z
+      .string()
+      .min(1, "El archivo está vacío.")
+      .max(Math.ceil(MAX_BYTES_XLSX / 3) * 4, "El archivo es demasiado grande (máximo 1 MB).")
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, "El archivo Excel no llegó bien; vuelve a elegirlo.")
+      .optional(),
+    /** Aula para las filas que no dicen la suya. */
+    aulaId: z.string().trim().min(1).nullable().optional(),
+  })
+  .refine((d) => (d.csv === undefined) !== (d.xlsx === undefined), { message: "Envía un archivo CSV o uno de Excel.", path: ["csv"] });
 
 export interface FilaImportacion {
   /** Número de línea en el archivo (para que el gestor la encuentre). */
@@ -139,26 +150,43 @@ export function leerCsvAlumnos(texto: string): { filas: FilaImportacion[]; error
   const lineas = texto.replace(/^﻿/, "").split(/\r?\n/);
   const primera = lineas.find((l) => l.trim()) ?? "";
   const separador = [";", "\t", ","].map((s) => [s, primera.split(s).length] as const).sort((a, b) => b[1] - a[1])[0][0];
+  const tabla: FilaTabla[] = [];
+  lineas.forEach((l, i) => {
+    if (l.trim()) tabla.push({ linea: i + 1, celdas: partir(l, separador) });
+  });
+  return leerTablaAlumnos(tabla);
+}
 
+/** Una fila del archivo ya partida en celdas, con su número de línea (CSV) o de fila (Excel). */
+export interface FilaTabla {
+  linea: number;
+  celdas: string[];
+}
+
+/**
+ * Común al CSV y al Excel: la primera fila con datos es la cabecera si nombra
+ * alguna columna conocida; si no, el orden es nombre, correo, contraseña, aula.
+ * Las filas vacías se ignoran y cada fila se valida con las mismas reglas.
+ */
+export function leerTablaAlumnos(tabla: FilaTabla[]): { filas: FilaImportacion[]; errores: ErrorImportacion[] } {
+  const conDatos = tabla.filter((f) => f.celdas.some((c) => c.trim()));
   let orden: (keyof Omit<FilaImportacion, "linea">)[] = ["nombre", "email", "password", "aula"];
   let inicio = 0;
-  const cabecera = partir(primera, separador).map((c) => c.toLowerCase().trim());
+  const cabecera = (conDatos[0]?.celdas ?? []).map((c) => c.toLowerCase().trim());
   if (cabecera.some((c) => COLUMNAS[c])) {
     orden = cabecera.map((c) => COLUMNAS[c]);
-    inicio = lineas.indexOf(primera) + 1;
+    inicio = 1;
   }
 
   const filas: FilaImportacion[] = [];
   const errores: ErrorImportacion[] = [];
   const vistos = new Set<string>();
-  for (let i = inicio; i < lineas.length; i++) {
-    if (!lineas[i].trim()) continue;
-    const celdas = partir(lineas[i], separador);
+  for (let i = inicio; i < conDatos.length; i++) {
+    const { linea, celdas } = conDatos[i];
     const valor = (campo: keyof Omit<FilaImportacion, "linea">) => {
       const j = orden.indexOf(campo);
       return j >= 0 ? (celdas[j] ?? "").trim() : "";
     };
-    const linea = i + 1;
     const fila = {
       nombre: valor("nombre"),
       email: valor("email").toLowerCase(),

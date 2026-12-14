@@ -40,7 +40,8 @@ export type ProcedimientoPlan = SinVinculos<DatosProcedimiento>;
 export type EjercicioPlan = SinVinculos<DatosEjercicio>;
 
 export interface PlanImportacion {
-  nodo: { titulo: string; etapa: EtapaEducativa; cursoMin: number };
+  /** `descripcion` = `unidad.introduccion` (T16): se muestra antes de métodos, procedimientos y ejercicios. */
+  nodo: { titulo: string; descripcion: string | null; etapa: EtapaEducativa; cursoMin: number };
   paquete: {
     codigoPaquete: string;
     versionContrato: string;
@@ -352,7 +353,7 @@ export function mapearPaquete({ paquete, identificacion, motor, omitidos = new S
   return {
     ok: true,
     plan: {
-      nodo: { titulo: u.tema, etapa, cursoMin: Number(grado[1]) },
+      nodo: { titulo: u.tema, descripcion: u.introduccion?.trim() || null, etapa, cursoMin: Number(grado[1]) },
       paquete: {
         codigoPaquete: paquete.metadata_catalogo.codigo_paquete,
         versionContrato: paquete.metadata_catalogo.version,
