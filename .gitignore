@@ -47,3 +47,6 @@ qa/.tmp/
 # Capturas de vídeo de las baterías (decenas de MB): quedan en local.
 /cliente-*/
 /qa/.tmp/
+
+# Respaldos de scripts/limpiar-ejercicios-antiguos.ts (contenido privado)
+/respaldos/
