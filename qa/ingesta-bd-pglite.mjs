@@ -10,8 +10,11 @@
 //     en 127.0.0.1 con un puerto efímero y desaparece al terminar.
 //   · NUNCA lee DATABASE_URL ni ninguna credencial: la única URL que usa es la de
 //     ese servidor local, construida aquí. No toca Supabase ni producción.
-//   · Prisma REAL (el cliente generado del esquema del borrador por
-//     `qa/ingesta-tipos-prisma.mjs`) habla con él por el protocolo de PostgreSQL.
+//   · Prisma REAL (el cliente generado de la app; desde T18 el bloque A está en
+//     prisma/schema.prisma) habla con él por el protocolo de PostgreSQL.
+//   · T18: el bloque A ya es la migración 20261215100000_paquetes_curriculares.
+//     P1 aplica las migraciones ANTERIORES, mete datos previos y aplica la del
+//     bloque A encima: exactamente lo que pasará en staging y en producción.
 //   · LÍMITES: todas las conexiones comparten UNA sesión de PGlite. Por eso NO
 //     se prueba concurrencia real entre sesiones (bloqueo consultivo entre dos
 //     transacciones, aislamiento). La versión es la de PGlite (PostgreSQL 17+),
@@ -70,12 +73,8 @@ const { PGlite } = req("@electric-sql/pglite");
 const { PGLiteSocketServer } = req("@electric-sql/pglite-socket");
 const versionPglite = JSON.parse(readFileSync(path.join(dirAbs, "node_modules", "@electric-sql", "pglite", "package.json"), "utf8")).version;
 
-const CLIENTE_BORRADOR = path.join(RAIZ, "node_modules", ".cache", "ingesta-t6-prisma", "cliente");
-if (!existsSync(CLIENTE_BORRADOR)) {
-  console.log("✗ Falta el cliente Prisma del borrador: ejecuta antes `npm run qa:ingesta-tipos-prisma`.");
-  process.exit(1);
-}
-const { PrismaClient } = createRequire(import.meta.url)(CLIENTE_BORRADOR);
+// T18: el cliente de la app (generado del esquema real, que ya incluye el bloque A).
+const { PrismaClient } = createRequire(import.meta.url)("@prisma/client");
 
 // ── Datos sintéticos (misma forma que qa/ingesta-importador.mjs) ────────────
 
@@ -205,9 +204,12 @@ const instantanea = async () => ({
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-console.log("\n · P1. Migraciones existentes + borrador, aplicados como rol dueño (no superusuario)");
+console.log("\n · P1. Migraciones anteriores + la del bloque A, aplicadas como rol dueño (no superusuario)");
 const dirMig = path.join(RAIZ, "prisma", "migrations");
-const migraciones = readdirSync(dirMig).filter((d) => /^\d/.test(d)).sort();
+const MIGRACION_A = "20261215100000_paquetes_curriculares";
+const todas = readdirSync(dirMig).filter((d) => /^\d/.test(d)).sort();
+check("la migración del bloque A existe y es la última (anteriores + ella = todas, en orden)", todas.at(-1) === MIGRACION_A, todas.slice(-2).join(", "));
+const migraciones = todas.filter((d) => d !== MIGRACION_A);
 let fallo = null;
 for (const m of migraciones) {
   try {
@@ -236,14 +238,14 @@ await db.exec(`
 const antes = await instantanea();
 const filasAntes = await filas(`select id, enunciado, "institucionId", ambito, estado from ejercicios order by id`);
 
-const BORRADOR = readFileSync(path.join(RAIZ, "ingesta", "bd_t5", "A_paquetes_curriculares.sql"), "utf8");
+const BORRADOR = readFileSync(path.join(dirMig, MIGRACION_A, "migration.sql"), "utf8");
 let falloBorrador = null;
 try {
   await db.exec(BORRADOR);
 } catch (e) {
   falloBorrador = e.message;
 }
-check("el borrador ingesta/bd_t5/A_paquetes_curriculares.sql se aplica sobre ellas, con datos previos", falloBorrador === null, falloBorrador ?? "");
+check(`la migración ${MIGRACION_A} se aplica sobre ellas, con datos previos`, falloBorrador === null, falloBorrador ?? "");
 if (falloBorrador) {
   console.log(`
 T6.2 · PGlite: ${ok} correctas, ${fallos.length} fallidas (se detiene)`);
@@ -616,7 +618,7 @@ console.log("\n · P5. Prisma frente a la base migrada (sin deriva de tablas ni 
   await servidor2.start();
   const url = `postgresql://postgres:local@127.0.0.1:${servidor2.server.address().port}/postgres?sslmode=disable&connection_limit=1`;
   const prismaCli = path.join(RAIZ, "node_modules", "prisma", "build", "index.js");
-  const esquema = path.join(CLIENTE_BORRADOR, "schema.prisma");
+  const esquema = path.join(RAIZ, "prisma", "schema.prisma");
   const diff = await new Promise((resolve) => {
     // Asíncrono: el servidor de PGlite vive en ESTE proceso y debe seguir atendiendo.
     import("node:child_process").then(({ execFile }) =>
@@ -628,7 +630,7 @@ console.log("\n · P5. Prisma frente a la base migrada (sin deriva de tablas ni 
   await db2.close();
   const sentencias = diff.salida.split(/;\s*\n/).map((s) => s.replace(/--.*$/gm, "").trim()).filter((s) => /^(CREATE|ALTER|DROP)/i.test(s));
   const estructurales = sentencias.filter((s) => /CREATE TABLE|ADD COLUMN|ALTER COLUMN|DROP COLUMN|CREATE TYPE|ALTER TYPE|DROP TABLE|ADD CONSTRAINT .* FOREIGN KEY/i.test(s));
-  check("prisma migrate diff (base migrada → esquema del borrador) se ejecuta", diff.codigo === 0, diff.salida.slice(0, 400));
+  check("prisma migrate diff (base migrada → prisma/schema.prisma) se ejecuta", diff.codigo === 0, diff.salida.slice(0, 400));
   check("…sin diferencias de tablas, columnas, enums ni FK", estructurales.length === 0, estructurales.join(" | ").slice(0, 600));
   const resto = sentencias.filter((s) => !estructurales.includes(s));
   console.log(`   (lo que Prisma no modela y propondría quitar: ${resto.length} sentencias — índices parciales y CHECK hechos a mano, como ejercicios_maestro_unico)`);
@@ -740,7 +742,7 @@ console.log("\n · T16. grafico_svg (migración 20261214100000): columnas TEXT N
     check("T16. 5120 bytes → CHECK (23514) en procedimientos", (await estado(`UPDATE procedimientos SET grafico_svg = repeat('a', 5120) WHERE id = 'p-t16'`)) === "23514");
     let errBorrador = null;
     try { await db4.exec(BORRADOR); } catch (e) { errBorrador = String(e.message ?? e); }
-    check("T16. el borrador del bloque A sigue aplicándose encima", errBorrador === null, errBorrador ?? "");
+    check("T16. la migración del bloque A se aplica encima", errBorrador === null, errBorrador ?? "");
     await db4.exec(`ALTER TABLE "ejercicios" DROP COLUMN "grafico_svg"; ALTER TABLE "procedimientos" DROP COLUMN "grafico_svg";`);
     check("T16. la reversión documentada deja sin columnas ni CHECK",
       (await q(`select count(*)::int n from information_schema.columns where column_name = 'grafico_svg'`))[0].n === 0

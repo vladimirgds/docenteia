@@ -666,7 +666,7 @@ console.log("\n · G. Protección frente a la semilla (pura y estática; la real
   const iGuarda = semilla.indexOf("esEjercicioImportado(existente)");
   const iUpdate = semilla.indexOf("prisma.ejercicio.update(");
   check("16. la semilla comprueba la marca ANTES de actualizar un ejercicio", iGuarda > 0 && iUpdate > iGuarda);
-  check("16. la semilla lee metadatos e informeValidacion para decidir", /select:\s*\{\s*id:\s*true,\s*metadatos:\s*true,\s*informeValidacion:\s*true\s*\}/.test(semilla));
+  check("16. la semilla lee metadatos, informeValidacion y (T18) paqueteId para decidir", /select:\s*\{\s*id:\s*true,\s*metadatos:\s*true,\s*informeValidacion:\s*true,\s*paqueteId:\s*true\s*\}/.test(semilla));
   check("16. la semilla aborta si una clave suya cayera en cneb:", semilla.includes("clavesSemilla.some(esClaveImportada)"));
   check("16. la semilla no borra ejercicios ni temas ni paquetes", !/(ejercicio|nodoConocimiento|paqueteCurricular|plantillaEjercicio|procedimiento)\.(delete|deleteMany)\(/.test(semilla));
   check("16. la semilla no usa updateMany sobre ejercicios ni temas", !/(ejercicio|nodoConocimiento)\.updateMany\(/.test(semilla));
@@ -688,7 +688,8 @@ console.log("\n · H. Comprobaciones estáticas: rutas, bandera y cableado");
   const servidor = leer("lib/ingesta/admin-servidor.ts");
   check("B. admin-servidor: server-only", servidor.includes('import "server-only"'));
   check("B. admin-servidor: la bandera sale de process.env con el analizador estricto", servidor.includes("ingestaHabilitada(process.env)"));
-  check("D. admin-servidor: almacén null hasta adoptar el esquema (sin `as any`)", /const ALMACEN: AlmacenImportacion \| null = null;/.test(servidor) && !/as any|as unknown as/.test(sinComentarios(servidor)));
+  // T18: el bloque A está aprobado y migrado; el almacén es el Prisma real (sin `as any`).
+  check("D. admin-servidor: almacén Prisma real (bloque A adoptado), sin `as any`", /const ALMACEN: AlmacenImportacion = crearAlmacenPrisma\(prisma\);/.test(sinComentarios(servidor)) && !/as any|as unknown as/.test(sinComentarios(servidor)));
   check("D. admin-servidor: sin SQL a mano", !/\$queryRaw|\$executeRaw/.test(sinComentarios(servidor)));
   const manejador = leer("lib/ingesta/admin-importacion.ts");
   check("B. el manejador no lee opciones, rol ni colegio de la petición", !/searchParams|formData|\.json\(\)|get\("x-rol|institucion/i.test(manejador.replace(/institucionId: null/g, "").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));
@@ -699,7 +700,7 @@ console.log("\n · H. Comprobaciones estáticas: rutas, bandera y cableado");
   const permitidos = new Set(["lib/ingesta/admin-importacion.ts", "lib/ingesta/admin-servidor.ts", "qa/ingesta-admin.mjs", "ingesta/T7_IMPORTACION_ADMIN.md", "app/api/admin/ingesta/previsualizar/route.ts", "app/api/admin/ingesta/importar/route.ts"]);
   // Documentos que pueden NOMBRAR la bandera pero no activarla (siguen sujetos
   // a la comprobación de activación de abajo).
-  const soloMencion = new Set(["ingesta/T8_PLAN_TECNICO.md"]);
+  const soloMencion = new Set(["ingesta/T8_PLAN_TECNICO.md", "ingesta/T18_BLOQUE_A_Y_LIMPIEZA.md"]);
   const conBandera = [];
   const activada = [];
   for (const f of archivos) {
@@ -725,6 +726,12 @@ console.log("\n · H. Comprobaciones estáticas: rutas, bandera y cableado");
   // alcanzan la importación ni la publicación, ni miran la bandera.
   const revision = archivos.filter((f) => /^(app\/admin\/revision|app\/api\/admin\/revision|components\/admin\/revision|lib\/revision)\//.test(f) && /\.(tsx?|jsx?)$/.test(f));
   check("A. /admin/revision existe y no importa ni publica (sin importador, sin flujo T7, sin bandera)", revision.length > 0 && revision.every((f) => !/lib\/ingesta\/(importador|admin-|almacen)|INGESTA_CURRICULAR_HABILITADA|publicarCorreccionPendiente/.test(readFileSync(path.join(RAIZ, f), "utf8"))), revision.join(", "));
+  // T18: la pantalla «Importar Paquete JSON» sólo llama a las rutas HTTP; no importa el flujo ni lee la bandera.
+  const pantalla = ["app/admin/importar/page.tsx", "components/admin/importar-paquete.tsx"];
+  check("T18. la pantalla de importación existe, sólo usa las rutas /api/admin/ingesta/* y no nombra la bandera",
+    pantalla.every((f) => archivos.includes(f)) && !pantalla.some((f) => /lib\/ingesta\/|INGESTA_CURRICULAR_HABILITADA/.test(leer(f)))
+    && /\/api\/admin\/ingesta\/previsualizar/.test(leer(pantalla[1])) && /\/api\/admin\/ingesta\/importar/.test(leer(pantalla[1])) && /x-ingesta-confirmacion/.test(leer(pantalla[1])));
+  check("T18. la página exige SUPERADMIN en el servidor", /rol !== "SUPERADMIN"\) redirect\("\/login"\)/.test(leer(pantalla[0])));
   check("A. ninguna página ni componente de cliente importa el flujo", !archivos.some((f) => /\.(tsx?|jsx?)$/.test(f) && !f.startsWith("qa/") && !f.startsWith("lib/ingesta/") && !f.startsWith("app/api/admin/ingesta/") && /lib\/ingesta\/admin-/.test(readFileSync(path.join(RAIZ, f), "utf8"))));
 }
 
