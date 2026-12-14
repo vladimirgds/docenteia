@@ -7,6 +7,11 @@
     python -m extraccion procesar --pdf libro.pdf --paginas 5-12 --salida piloto_cap01 \\
         --max-paginas 8 --max-fichas 200000
 
+    # Vía el servicio de Render (la clave de Gemini queda en el servidor;
+    # aquí sólo INGESTA_VALIDADOR_TOKEN). Una página por llamada:
+    python -m extraccion procesar --pdf libro.pdf --paginas 3-5 --salida piloto_cap01 \
+        --remoto https://serv-valida-docenteia.onrender.com
+
     # Ensayo sin coste con respuestas fijas (pruebas):
     python -m extraccion procesar ... --falso respuestas.json
 
@@ -30,7 +35,7 @@ from pathlib import Path
 # `graficos` (hermano en ingesta/) se importa igual que en las pruebas.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from .modelo import ErrorModelo, ModeloFalso, ModeloGemini, configuracion_desde_entorno  # noqa: E402
+from .modelo import ErrorModelo, ModeloFalso, ModeloGemini, ModeloRemoto, configuracion_desde_entorno  # noqa: E402
 from .pdf import PdfNoValido, contar_paginas  # noqa: E402
 from .piloto import MAX_FICHAS_DEFECTO, MAX_PAGINAS_DEFECTO, ErrorPiloto, informe_consumo, procesar  # noqa: E402
 
@@ -52,6 +57,7 @@ def main(argv: list[str], entorno: dict | None = None) -> int:
     pr.add_argument("--max-paginas", type=int, default=MAX_PAGINAS_DEFECTO)
     pr.add_argument("--max-fichas", type=int, default=MAX_FICHAS_DEFECTO)
     pr.add_argument("--falso", help="JSON {página: respuesta} para ensayar sin modelo real")
+    pr.add_argument("--remoto", help="URL del servicio (POST /extraer); token en INGESTA_VALIDADOR_TOKEN")
     co = sub.add_parser("consumo")
     co.add_argument("--salida", required=True)
     co.add_argument("--paginas-totales", type=int)
@@ -66,7 +72,13 @@ def main(argv: list[str], entorno: dict | None = None) -> int:
         if a.orden == "consumo":
             _salida(informe_consumo(a.salida, a.paginas_totales, a.precio_entrada, a.precio_salida))
             return 0
-        if a.falso:
+        if a.falso and a.remoto:
+            print("error: --falso y --remoto son excluyentes", file=sys.stderr)
+            return 2
+        if a.remoto:
+            modelo = ModeloRemoto(a.remoto, entorno.get("INGESTA_VALIDADOR_TOKEN", "").strip())
+            print("modelo: el del servicio remoto (GEMINI_MODEL de Render)", file=sys.stderr)
+        elif a.falso:
             crudo = json.loads(Path(a.falso).read_text(encoding="utf-8"))
             modelo = ModeloFalso({int(k): v for k, v in crudo.items()})
         else:

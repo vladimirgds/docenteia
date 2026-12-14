@@ -103,10 +103,15 @@ def _pedir_urllib(url: str, cabeceras: dict, cuerpo: bytes, tiempo: float) -> tu
 
 
 class ModeloGemini:
-    def __init__(self, config: ConfigModelo, pedir: Pedir = _pedir_urllib, dormir: Callable[[float], None] = time.sleep):
+    def __init__(self, config: ConfigModelo, pedir: Pedir = _pedir_urllib, dormir: Callable[[float], None] = time.sleep,
+                 reintentos: int = REINTENTOS, tiempo: float = TIEMPO_MAXIMO):
+        # En el servicio (una página por llamada HTTP) se usa 1 intento y un
+        # tiempo menor que el de gunicorn: reintenta quien llama, no el servidor.
         self.config = config
         self._pedir = pedir
         self._dormir = dormir
+        self._reintentos = max(1, reintentos)
+        self._tiempo = tiempo
 
     @property
     def nombre(self) -> str:
@@ -133,11 +138,11 @@ class ModeloGemini:
         cabeceras = {"Content-Type": "application/json", "x-goog-api-key": self.config.clave}
         cuerpo = self._cuerpo(png, instrucciones)
         ultimo: ErrorModelo | None = None
-        for intento in range(REINTENTOS):
+        for intento in range(self._reintentos):
             if intento:
                 self._dormir(min(60.0, 5.0 * 2 ** (intento - 1)))
             try:
-                estado, crudo = self._pedir(url, cabeceras, cuerpo, TIEMPO_MAXIMO)
+                estado, crudo = self._pedir(url, cabeceras, cuerpo, self._tiempo)
             except ErrorModelo as e:
                 ultimo = e
                 continue
@@ -209,3 +214,67 @@ class ModeloFalso:
         if r is None:
             r = json.dumps({"pagina": self._pagina_actual, "tipo_pagina": "otro", "descartado": [], "bloques": []})
         return Respuesta(texto=r if isinstance(r, str) else json.dumps(r, ensure_ascii=False), uso=self._uso, modelo=self.nombre, fin="STOP")
+
+
+class ModeloRemoto:
+    """El modelo detrás de la ruta protegida `POST /extraer` del servicio (T16).
+
+    La clave de Gemini vive en el servidor; aquí sólo hace falta la URL del
+    servicio y `INGESTA_VALIDADOR_TOKEN`. Las instrucciones las pone el
+    servidor (las de esta versión del código), así que `instrucciones` se
+    ignora. Una página por llamada; reintenta aquí, no en el servidor.
+    """
+
+    FATALES = {"no_autorizado", "piloto_deshabilitado", "sin_token", "sin_clave", "sin_modelo", "tope_diario_servidor",
+               "modelo_inexistente", "modelo_no_autorizado"}
+
+    def __init__(self, url: str, token: str, pedir: Pedir = _pedir_urllib, dormir: Callable[[float], None] = time.sleep):
+        url = url.rstrip("/")
+        local = url.startswith(("http://localhost", "http://127.0.0.1"))
+        if not (url.startswith("https://") or local) or "?" in url or "#" in url or "@" in url:
+            raise ErrorModelo("url_no_valida", "la URL del servicio debe ser https (o http://localhost)")
+        if len(token) < 32 or not token.isprintable() or any(c.isspace() for c in token):
+            raise ErrorModelo("sin_token", "falta INGESTA_VALIDADOR_TOKEN (≥ 32 caracteres)")
+        self._url, self._token, self._pedir, self._dormir = url, token, pedir, dormir
+        self._pagina = 0
+        self.nombre = "servicio-remoto"
+
+    def preparar(self, pagina: int) -> None:
+        self._pagina = pagina
+
+    def leer_pagina(self, png: bytes, instrucciones: str) -> Respuesta:
+        url = f"{self._url}/extraer?pagina={self._pagina}"
+        cabeceras = {"Content-Type": "image/png", "Authorization": f"Bearer {self._token}"}
+        ultimo: ErrorModelo | None = None
+        for intento in range(REINTENTOS):
+            if intento:
+                self._dormir(min(60.0, 5.0 * 2 ** (intento - 1)))
+            try:
+                estado, crudo = self._pedir(url, cabeceras, png, TIEMPO_MAXIMO + 20)
+            except ErrorModelo as e:
+                ultimo = e
+                continue
+            try:
+                datos = json.loads(crudo) if crudo else {}
+            except ValueError:
+                datos = {}
+            if estado == 200 and isinstance(datos.get("texto"), str):
+                uso = datos.get("uso") or {}
+                self.nombre = str(datos.get("modelo") or self.nombre)
+                return Respuesta(
+                    texto=datos["texto"],
+                    uso=Uso(int(uso.get("entrada") or 0), int(uso.get("salida") or 0), int(uso.get("razonamiento") or 0)),
+                    modelo=self.nombre,
+                    fin=str(datos.get("fin") or ""),
+                )
+            codigo = str(datos.get("codigo") or datos.get("error") or f"http_{estado}")
+            if estado == 429:
+                codigo = "tope_diario_servidor"
+            if estado == 502 and datos.get("codigo") in ("no_autorizado",):
+                codigo = "modelo_no_autorizado"
+            reintentable = (estado == 502 and bool(datos.get("reintentable"))) or estado in (500, 503) and codigo not in self.FATALES
+            ultimo = ErrorModelo(codigo, f"el servicio respondió HTTP {estado} ({codigo})", reintentable=reintentable)
+            if not reintentable:
+                raise ultimo
+        assert ultimo is not None
+        raise ultimo
