@@ -75,6 +75,7 @@ const SELECCION_EXISTENTE = {
   pistas: true,
   capacidadCneb: true,
   imagenUrl: true,
+  graficoSvg: true,
   estado: true,
   version: true,
   metadatos: true,

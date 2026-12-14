@@ -22,6 +22,10 @@ Rutas:
                     <token>`; banderas de política en `?b=…` (lista cerrada).
                     200 con el informe y la cabecera `X-Ingesta-Codigo` (0 informe,
                     2 uso, 3 catálogo, 4 error interno; igual que la CLI).
+    POST /extraer   T16 · piloto de extracción, UNA página por llamada
+                    (`?pagina=N`; cuerpo PNG o PDF; mismo token). Apagada salvo
+                    INGESTA_PILOTO_HABILITADO=1; usa GEMINI_API_KEY/GEMINI_MODEL.
+                    Ver extraccion/servicio.py y T16_PILOTO_GEMINI.md.
 
 Seguridad: comparación del token en tiempo constante; tamaño del cuerpo
 comprobado antes de leerlo; las banderas sólo pueden tener la forma que
@@ -47,6 +51,7 @@ if _INGESTA not in sys.path:
 from contrato.catalogo import ErrorCatalogo, cargar_catalogo  # noqa: E402
 from contrato.cli import main as cli_main  # noqa: E402
 from contrato.validar import MAX_BYTES_PAQUETE  # noqa: E402
+from extraccion.servicio import ContadorDiario, extraer  # noqa: E402  (T16: piloto, apagado por defecto)
 
 VERSION_CONTRATO = "2.2"
 MIN_TOKEN = 32
@@ -132,19 +137,24 @@ def _validar(environ: dict, entorno: dict) -> Respuesta:
 def crear_app(entorno: dict | None = None) -> Callable:
     """App WSGI. `entorno` sustituye a `os.environ` en las pruebas."""
 
+    contador = ContadorDiario()
+
     def app(environ: dict, start_response: Callable) -> Iterable[bytes]:
         env = os.environ if entorno is None else entorno
         ruta = environ.get("PATH_INFO", "")
         metodo = environ.get("REQUEST_METHOD", "GET")
         if ruta == "/salud" and metodo in ("GET", "HEAD"):
             estado, cabeceras, cuerpo = _salud(env)
-        elif ruta == "/validar" and metodo == "POST":
+        elif ruta in ("/validar", "/extraer") and metodo == "POST":
             try:
-                estado, cabeceras, cuerpo = _validar(environ, env)
+                if ruta == "/validar":
+                    estado, cabeceras, cuerpo = _validar(environ, env)
+                else:
+                    estado, cabeceras, cuerpo = extraer(environ, env, contador)
             except Exception as error:  # falla cerrada, sin filtrar detalles
                 print(f"[servicio] error interno: {type(error).__name__}", file=sys.stderr)
                 estado, cabeceras, cuerpo = _json("500 Internal Server Error", {"error": "error_interno"})
-        elif ruta in ("/salud", "/validar"):
+        elif ruta in ("/salud", "/validar", "/extraer"):
             estado, cabeceras, cuerpo = _json("405 Method Not Allowed", {"error": "metodo_no_admitido"})
         else:
             estado, cabeceras, cuerpo = _json("404 Not Found", {"error": "no_encontrado"})

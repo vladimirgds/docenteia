@@ -81,13 +81,68 @@ python -m extraccion consumo --salida /ruta/fuera/del/repo/piloto_cap01 --pagina
 **La carpeta de salida contiene texto derivado del libro.** Va **fuera del
 repositorio** y no se publica.
 
-**Dónde se ejecuta:** pendiente de la respuesta del cliente. Las opciones:
+**Dónde se ejecuta:** decisión del cliente (14-12-2026), una **ruta protegida
+del servicio actual de Render**, con el mismo token y **una página por
+llamada**. Así no hace falta Shell ni Jobs, y ninguna petición se acerca al
+límite de tiempo.
 
-- **Render Shell** o un **Job**, con las mismas variables de entorno;
-- en su propio equipo, con su clave;
-- una ruta protegida del servicio actual que procese una página por llamada.
+### 3.1 Ruta `POST /extraer?pagina=N` (servicio de Render)
 
-El código es el mismo en los tres casos (`extraccion.piloto.procesar`).
+- **Cuerpo:** el PNG de la página o el PDF entero, del que se renderiza la
+  página `N`. Cabecera `Authorization: Bearer <INGESTA_VALIDADOR_TOKEN>`.
+- **Respuesta 200:** `{pagina, modelo, uso: {entrada, salida, razonamiento,
+  total}, contenido, avisos}`. Si la respuesta del modelo no se puede usar,
+  `error: "respuesta_no_valida"`, **con** su `uso`, porque las fichas se
+  gastaron igual.
+- **Errores:**
+  - 503 `piloto_deshabilitado`, `sin_token`, `sin_clave`, `sin_modelo`;
+  - 401 `no_autorizado`;
+  - 400 `pagina_no_valida` o `cuerpo_no_valido`;
+  - 411 y 413 por la longitud del cuerpo;
+  - 429 `tope_diario`;
+  - 502 `modelo`, con `codigo` y `reintentable`.
+- **Seguridad:**
+  - **apagada** salvo `INGESTA_PILOTO_HABILITADO=1`;
+  - la clave de Gemini no sale del servidor;
+  - las **instrucciones las pone el servidor**, así que con el token no se
+    puede usar el modelo para otra cosa;
+  - 1 intento por llamada, con 120 s como máximo (gunicorn corta a los 180 s);
+  - **tope diario** de páginas (`INGESTA_PILOTO_MAX_PAGINAS_DIA`, 30 por
+    defecto, por proceso);
+  - cada llamada deja en el **log de Render** una línea con página,
+    resultado, fichas, segundos y modelo, sin contenido.
+
+**Variables nuevas en el servicio de Render:**
+
+| Variable | Valor |
+|---|---|
+| `INGESTA_PILOTO_HABILITADO` | `1` (para apagarla: borrarla) |
+| `GEMINI_API_KEY` | la clave (Secret) |
+| `GEMINI_MODEL` | el mismo modelo que el tutor |
+| `INGESTA_PILOTO_MAX_PAGINAS_DIA` | opcional, 30 por defecto |
+
+`requirements.txt` añade `pypdfium2` y `pillow`. Render los instala en su
+próximo despliegue.
+
+### 3.2 Quién llama
+
+**a) La CLI del piloto en modo remoto (recomendado).** Mantiene en local
+todos los controles de §2: topes, sin reprocesar, `consumo.jsonl` e informe.
+Sólo necesita `INGESTA_VALIDADOR_TOKEN` en el entorno; la clave de Gemini
+queda en Render.
+
+```bash
+cd ingesta
+INGESTA_VALIDADOR_TOKEN=… python -m extraccion procesar --pdf /ruta/1SECALGGARCILAZO.pdf     --paginas 3-5 --salida /fuera/del/repo/piloto_cap01 --remoto https://serv-valida-docenteia.onrender.com
+python -m extraccion consumo --salida /fuera/del/repo/piloto_cap01 --paginas-totales 62
+```
+
+**b) `curl`, una página por vez.** No necesita Python. El consumo de cada
+página viene en la respuesta (`uso`).
+
+```bash
+curl -sS -X POST -H "Authorization: Bearer $INGESTA_VALIDADOR_TOKEN"      --data-binary @1SECALGGARCILAZO.pdf      "https://serv-valida-docenteia.onrender.com/extraer?pagina=3" -o pagina3.json
+```
 
 ## 4. Primeros datos, sin modelo
 
@@ -101,7 +156,7 @@ El código es el mismo en los tres casos (`extraccion.piloto.procesar`).
 
 ## 5. Pruebas
 
-`ingesta/tests/test_extraccion_t16.py`: **32 pruebas**, sin red. Usan un PDF
+`ingesta/tests/test_extraccion_t16.py` (32) y `test_extraccion_servicio_t16.py` (25: la ruta, el cliente remoto y una ejecución de punta a punta contra la ruta): sin red. Usan un PDF
 **sintético** generado por la propia prueba y un modelo falso o con la petición
 HTTP inyectada.
 

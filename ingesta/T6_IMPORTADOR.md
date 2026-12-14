@@ -410,7 +410,7 @@ importador, hay que verificar en una base desechable o en staging:
 | 2 | ~~**N1:** el `motor_id` del cliente (`algebra_simbolica_v1`) no tiene correspondencia~~ | **Decidido (T6.2):** era ilustrativo; los paquetes usarán los cinco ids canónicos o `tiene_motor: false`. |
 | 3 | ~~**B6:** `ejercicios_maestro_unico` no excluye ARCHIVADO~~ | **Resuelto en T6.1** sin tocar el índice: los ejercicios se reutilizan entre versiones. Falta verificarlo en una base real (`T6_1_INTEGRACION.md` §5). |
 | 4 | Aprobación del borrador A ampliado + migración | El adaptador no se puede usar contra la base actual. |
-| 5 | `grafico_svg` sin destino (el almacén de imágenes sólo admite PNG/JPEG/WebP) | Un SVG peligroso se rechaza con `svg_inseguro`; uno seguro, con `svg_no_soportado`. La propuesta de destino está en `T6_1_INTEGRACION.md` §2.3. |
+| 5 | ~~`grafico_svg` sin destino (el almacén de imágenes sólo admite PNG/JPEG/WebP)~~ | **Decidido (T16, 14-12-2026):** columna `grafico_svg` en ejercicios y procedimientos; el SVG seguro se importa y uno peligroso se rechaza con `svg_inseguro` (`T16_GENERADOR_SVG.md` §5). |
 | 6 | Python en el servidor de despliegue (T4) | Sin él, `validacion_no_disponible`. |
 | 7 | D6 (política de lote) y N3 (estado inicial) | Se usan los valores seguros: `revertir` y `BORRADOR`. |
 

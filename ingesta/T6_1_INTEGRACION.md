@@ -243,6 +243,11 @@ reescribe el SVG, así que no hay riesgo de mXSS al reescribir.
 - SVG seguro → **sigue** dando `svg_no_soportado`, porque no hay destino
   aprobado.
 
+> **Actualización T16 (14-12-2026):** el cliente aprobó la columna
+> `grafico_svg` (opción b). Un SVG seguro ya **se importa** y se muestra sólo
+> como `<img>`, tras volver a comprobarlo; `svg_no_soportado` ya no se emite.
+> Detalle en [`T16_GENERADOR_SVG.md`](T16_GENERADOR_SVG.md) §5.
+
 29 casos de rechazo y 2 válidos están probados en `qa/ingesta-importador.mjs` K.
 
 ### 2.3 Diseño propuesto (requiere aprobación; no implementado)

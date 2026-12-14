@@ -66,6 +66,7 @@ export type CodigoImportacion =
   | "ejercicio_no_valido_app"
   | "motor_no_reproduce"
   | "enunciado_repetido"
+  /** Ya no se emite (T16: el SVG seguro se importa); se conserva por compatibilidad de informes antiguos. */
   | "svg_no_soportado"
   | "svg_inseguro"
   | "etapa_no_admitida"
@@ -336,6 +337,8 @@ export interface DatosProcedimiento {
   pasos: PasoGuardado[];
   preguntas: PreguntaGuardada[];
   capacidadCneb: string | null;
+  /** T16: SVG seguro (`comprobarSvg`, < 5 KB) o null. */
+  graficoSvg: string | null;
   estado: EstadoContenido;
   informeVerificacion: Record<string, unknown>;
   metadatos: Record<string, unknown>;
@@ -357,6 +360,8 @@ export interface DatosEjercicio {
   pasos: Array<{ explica: string; escribe: string }>;
   pistas: string[];
   capacidadCneb: string;
+  /** T16: SVG seguro (`comprobarSvg`, < 5 KB) o null. */
+  graficoSvg: string | null;
   estado: EstadoContenido;
   informeValidacion: Record<string, unknown>;
   metadatos: Record<string, unknown>;
@@ -378,6 +383,7 @@ export interface EjercicioExistente {
   pistas: string[];
   capacidadCneb: string | null;
   imagenUrl: string | null;
+  graficoSvg: string | null;
   estado: EstadoContenido;
   version: number;
   metadatos: unknown;

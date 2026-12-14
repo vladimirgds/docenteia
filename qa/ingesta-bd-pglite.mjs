@@ -708,6 +708,48 @@ console.log("\n · S. T7 — la semilla REAL (prisma/seed.ts) no toca el conteni
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+console.log("\n · T16. grafico_svg (migración 20261214100000): columnas TEXT NULL y límite «menos de 5 KB» en BYTES");
+{
+  const db4 = await PGlite.create();
+  await db4.exec("CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;");
+  for (const m of migraciones) await db4.exec(readFileSync(path.join(dirMig, m, "migration.sql"), "utf8"));
+  const q = async (sql, params = []) => (await db4.query(sql, params)).rows;
+  const estado = async (sql, params = []) => {
+    try {
+      await db4.query(sql, params);
+      return null;
+    } catch (e) {
+      return e.code ?? "desconocido";
+    }
+  };
+  try {
+    const cols = await q(`select table_name t, data_type d, is_nullable n, column_default x from information_schema.columns where column_name = 'grafico_svg' order by table_name`);
+    check("T16. ejercicios y procedimientos tienen grafico_svg TEXT NULL sin valor por defecto",
+      igual(cols, [{ t: "ejercicios", d: "text", n: "YES", x: null }, { t: "procedimientos", d: "text", n: "YES", x: null }]), JSON.stringify(cols));
+    await db4.exec(`INSERT INTO nodos_conocimiento (id, clave, titulo, "actualizadoEn") VALUES ('n-t16', 't16', 'T16', now())`);
+    await db4.exec(`INSERT INTO ejercicios (id, "nodoId", nivel, enunciado, "respuestaCorrecta", "actualizadoEn") VALUES ('e-t16', 'n-t16', 'BASICO', 'x + 1 = 2', '1', now())`);
+    await db4.exec(`INSERT INTO procedimientos (id, "nodoId", titulo, ejemplo, pasos, "actualizadoEn") VALUES ('p-t16', 'n-t16', 'M', 'x', '[]', now())`);
+    check("T16. filas existentes/nuevas sin gráfico → NULL", (await q(`select grafico_svg g from ejercicios where id = 'e-t16'`))[0].g === null);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>Recta</title></svg>';
+    check("T16. un SVG pequeño se guarda tal cual", (await estado(`UPDATE ejercicios SET grafico_svg = $1 WHERE id = 'e-t16'`, [svg])) === null
+      && (await q(`select grafico_svg g from ejercicios where id = 'e-t16'`))[0].g === svg);
+    check("T16. 5119 bytes → admitido", (await estado(`UPDATE ejercicios SET grafico_svg = repeat('a', 5119) WHERE id = 'e-t16'`)) === null);
+    check("T16. 5120 bytes → CHECK (23514) en ejercicios", (await estado(`UPDATE ejercicios SET grafico_svg = repeat('a', 5120) WHERE id = 'e-t16'`)) === "23514");
+    check("T16. cuenta BYTES, no caracteres: 2600 «ñ» (5200 B) → 23514", (await estado(`UPDATE ejercicios SET grafico_svg = repeat('ñ', 2600) WHERE id = 'e-t16'`)) === "23514");
+    check("T16. 5120 bytes → CHECK (23514) en procedimientos", (await estado(`UPDATE procedimientos SET grafico_svg = repeat('a', 5120) WHERE id = 'p-t16'`)) === "23514");
+    let errBorrador = null;
+    try { await db4.exec(BORRADOR); } catch (e) { errBorrador = String(e.message ?? e); }
+    check("T16. el borrador del bloque A sigue aplicándose encima", errBorrador === null, errBorrador ?? "");
+    await db4.exec(`ALTER TABLE "ejercicios" DROP COLUMN "grafico_svg"; ALTER TABLE "procedimientos" DROP COLUMN "grafico_svg";`);
+    check("T16. la reversión documentada deja sin columnas ni CHECK",
+      (await q(`select count(*)::int n from information_schema.columns where column_name = 'grafico_svg'`))[0].n === 0
+      && (await q(`select count(*)::int n from pg_constraint where conname like '%grafico_svg%'`))[0].n === 0);
+  } finally {
+    await db4.close();
+  }
+}
+
 await db.close();
 console.log(`\nT6.2 · migración en PostgreSQL desechable (PGlite): ${ok} correctas, ${fallos.length} fallidas`);
 if (fallos.length) {

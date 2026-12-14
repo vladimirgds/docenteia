@@ -97,23 +97,25 @@ function erroresDeEsquema(
   return salida;
 }
 
-function svgNoSoportado(valor: string | null | undefined, ruta: string): HallazgoImportacion | null {
-  if (valor == null) return null;
-  // T6.1: primero, ¿es seguro? (lista blanca estricta, < 5 KB, sin nada ejecutable).
+/**
+ * T16 (columna `grafico_svg` aprobada por el cliente el 14-12-2026): un SVG
+ * SEGURO se guarda tal cual en `graficoSvg`; uno peligroso o de 5 KB o más se
+ * rechaza con `svg_inseguro` (lista blanca estricta de `comprobarSvg`, que
+ * RECHAZA y nunca limpia). La app vuelve a comprobarlo antes de mostrarlo.
+ */
+function graficoSvg(valor: string | null | undefined, ruta: string): { svg: string | null } | { error: HallazgoImportacion } {
+  if (valor == null) return { svg: null };
   const r = comprobarSvg(valor);
-  if (!r.ok) return error("svg_inseguro", ruta, `el gráfico SVG no es admisible: ${r.motivo}`);
-  // Aunque sea seguro, el almacén de imágenes sólo admite PNG/JPEG/WebP. Hasta
-  // aprobar un destino (T6_1_INTEGRACION §2) no se importa: perderlo en silencio
-  // dejaría ejercicios sin el gráfico que necesitan.
-  return error("svg_no_soportado", ruta, "el gráfico SVG todavía no tiene destino en la app (decisión pendiente)");
+  if (!r.ok) return { error: error("svg_inseguro", ruta, `el gráfico SVG no es admisible: ${r.motivo}`) };
+  return { svg: valor };
 }
 
 // ── Métodos y procedimientos ────────────────────────────────────────────────
 
 function mapearMetodo(m: MetodoLeido, ruta: string, motor: Tema | null, errores: HallazgoImportacion[]): ProcedimientoPlan | null {
-  const svg = svgNoSoportado(m.grafico_svg, `${ruta}.grafico_svg`);
-  if (svg) {
-    errores.push(svg);
+  const svg = graficoSvg(m.grafico_svg, `${ruta}.grafico_svg`);
+  if ("error" in svg) {
+    errores.push(svg.error);
     return null;
   }
   const pasos: PasoGuardado[] = [{ explica: m.locucion_avatar, escribe: m.formula_katex, tipo: "definicion" }];
@@ -145,6 +147,7 @@ function mapearMetodo(m: MetodoLeido, ruta: string, motor: Tema | null, errores:
     pasos,
     preguntas: [],
     capacidadCneb: null,
+    graficoSvg: svg.svg,
     informeVerificacion: { origen: "ingesta-t6", verificadoPor: ["T2"] },
     metadatos: { ingesta: { ordenPaquete: m.orden, ruta } },
   };
@@ -156,9 +159,9 @@ function mapearProcedimiento(
   motor: Tema | null,
   errores: HallazgoImportacion[],
 ): ProcedimientoPlan | null {
-  const svg = svgNoSoportado(p.grafico_svg, `${ruta}.grafico_svg`);
-  if (svg) {
-    errores.push(svg);
+  const svg = graficoSvg(p.grafico_svg, `${ruta}.grafico_svg`);
+  if ("error" in svg) {
+    errores.push(svg.error);
     return null;
   }
   // Los pasos se guardan en el orden de `orden` (T3 garantiza que es único).
@@ -206,6 +209,7 @@ function mapearProcedimiento(
     pasos,
     preguntas,
     capacidadCneb: p.capacidad_asociada,
+    graficoSvg: svg.svg,
     informeVerificacion: { origen: "ingesta-t6", verificadoPor: ["T1", "T2"] },
     metadatos: {
       ingesta: { ordenPaquete: p.orden, ruta, dificultad: p.dificultad, titulosPasos: ordenados.map(({ paso }) => paso.titulo) },
@@ -221,9 +225,9 @@ function mapearEjercicio(
   motor: Tema | null,
   errores: HallazgoImportacion[],
 ): EjercicioPlan | null {
-  const svg = svgNoSoportado(e.grafico_svg, `${ruta}.grafico_svg`);
-  if (svg) {
-    errores.push(svg);
+  const svg = graficoSvg(e.grafico_svg, `${ruta}.grafico_svg`);
+  if ("error" in svg) {
+    errores.push(svg.error);
     return null;
   }
   const nivel = NIVELES[e.dificultad];
@@ -295,6 +299,7 @@ function mapearEjercicio(
     pasos: pasosDeterministas(informe.muestras[0]?.enunciado ?? e.enunciado_katex, motor),
     pistas: [...e.pistas],
     capacidadCneb: e.capacidad_asociada,
+    graficoSvg: svg.svg,
     informeValidacion: { ...informe, ingesta: { verificadoPor: ["T1", "T2", "T3"], combinacionesT1: "todas" } },
     metadatos,
   };

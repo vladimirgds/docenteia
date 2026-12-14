@@ -35,6 +35,9 @@ from .pagina import VERSION_INSTRUCCIONES, PaginaNoValida, instrucciones_para, v
 MAX_PAGINAS_ABSOLUTO = 60  # ni con parámetros se procesa más en una ejecución
 MAX_PAGINAS_DEFECTO = 5
 MAX_FICHAS_DEFECTO = 250_000
+#: Errores que detienen la ejecución: repetir sólo gastaría o fallaría igual.
+FATALES = frozenset({"no_autorizado", "modelo_inexistente", "sin_clave", "sin_modelo", "piloto_deshabilitado",
+                     "sin_token", "tope_diario_servidor", "modelo_no_autorizado", "url_no_valida"})
 
 
 class Modelo(Protocol):
@@ -196,7 +199,7 @@ def procesar(
                     consumo.flush()
                     resumen.fallidas[n] = e.codigo
                     aviso(f"página {n}: {e}")
-                    if e.codigo in ("no_autorizado", "modelo_inexistente", "sin_clave", "sin_modelo"):
+                    if not e.reintentable and e.codigo in FATALES:
                         resumen.parada = f"error:{e.codigo}"
                         resumen.pendientes = [p for p in lista if p > n and not _archivo_pagina(salida, p).exists()]
                         break
@@ -204,7 +207,7 @@ def procesar(
 
                 uso = respuesta.uso
                 resumen.fichas += uso.total
-                registro.update({"entrada": uso.entrada, "salida": uso.salida, "razonamiento": uso.razonamiento, "total": uso.total,
+                registro.update({"modelo": respuesta.modelo, "entrada": uso.entrada, "salida": uso.salida, "razonamiento": uso.razonamiento, "total": uso.total,
                                  "segundos": round(reloj() - inicio, 2)})
                 try:
                     contenido, avisos = validar_pagina(respuesta.texto, n)
