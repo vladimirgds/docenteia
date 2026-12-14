@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { graficoParaMostrar, type GraficoMostrable } from "@/lib/graficos/svg-servidor";
 import { compararRespuesta } from "@/lib/matematicas/equivalencia";
 import { dondeEjerciciosAsignables } from "@/lib/docente/bancos";
 import { dondeProcedimientosDelAlumno } from "@/lib/docente/procedimientos-servidor";
@@ -32,7 +33,7 @@ export interface Tutor {
   /** El repaso breve que se abre (sólo con `ABRIR_REPASO`); `null` si no hay ninguno publicado. */
   repaso?: { id: string; titulo: string; habilidad?: string | null } | null;
   /** El ejercicio equivalente propuesto; `null` si no hay ninguno disponible. */
-  equivalente?: { id: string; enunciado: string; imagenUrl?: string | null } | null;
+  equivalente?: { id: string; enunciado: string; imagenUrl?: string | null; grafico?: GraficoMostrable | null } | null;
   /** Mensaje para el alumno, ya redactado. */
   mensaje: string;
 }
@@ -184,7 +185,7 @@ async function elegirEquivalente(tarea: TareaParaTutor, ejercicio: EjercicioPara
         ),
       ],
     },
-    select: { id: true, enunciado: true, habilidadId: true, imagenUrl: true },
+    select: { id: true, enunciado: true, habilidadId: true, imagenUrl: true, graficoSvg: true },
     take: 50,
   });
   if (candidatos.length === 0) return null;
@@ -193,7 +194,7 @@ async function elegirEquivalente(tarea: TareaParaTutor, ejercicio: EjercicioPara
   const mismaHabilidad = ejercicio.habilidadId ? candidatos.filter((c) => c.habilidadId === ejercicio.habilidadId) : [];
   const pool = mismaHabilidad.length > 0 ? mismaHabilidad : candidatos;
   const elegido = pool[Math.floor(Math.random() * pool.length)];
-  return { id: elegido.id, enunciado: elegido.enunciado, imagenUrl: elegido.imagenUrl };
+  return { id: elegido.id, enunciado: elegido.enunciado, imagenUrl: elegido.imagenUrl, grafico: graficoParaMostrar(elegido.graficoSvg) };
 }
 
 // ── Las tres operaciones ─────────────────────────────────────────────────────

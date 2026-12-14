@@ -11,7 +11,8 @@
 //   H    adaptador Prisma con una transacción FALSA que anota las llamadas:
 //        prueba qué filtros y qué datos se envían, NO que PostgreSQL los cumpla.
 //   J    B6 (T6.1): reconciliación de ejercicios entre versiones (memoria).
-//   K    `grafico_svg`: comprobación estricta (pura) y su efecto en el importador.
+//   K    `grafico_svg`: comprobación estricta (pura), importación a la columna (T16) y
+//        preparación para mostrarlo (lib/graficos/svg-servidor.ts).
 //   L    D2 (clave derivada), N2 y lista de motores.
 //   M    motores: tabla de la decisión del cliente (T6.2); M2 con el ejemplo
 //        REAL del cliente si se indican sus rutas (sólo lectura).
@@ -36,6 +37,7 @@ import { leerConfiguracion } from "../lib/ingesta/configuracion.ts";
 import { crearValidadorCurricular } from "../lib/ingesta/puente.ts";
 import { reconciliarEjercicios } from "../lib/ingesta/reconciliacion.ts";
 import { comprobarSvg, MAX_BYTES_SVG } from "../lib/ingesta/svg.ts";
+import { graficoParaMostrar, textoAlternativoSvg } from "../lib/graficos/svg-servidor.ts";
 import { crearAlmacenMemoria } from "./ingesta-almacen-memoria.mjs";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -287,8 +289,11 @@ console.log("\n · B. Rechazos de validación, identidad (D2/D4) y motor (N1)");
 
   const svg = paquete();
   svg.ejercicios[1].grafico_svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
-  const rs = await entorno().importar(texto(svg));
-  check("SVG → svg_no_soportado con su ruta", rs.codigo === "svg_no_soportado" && rs.errores[0].ruta === "$.ejercicios[1].grafico_svg", ver(rs));
+  const es = entorno();
+  const rs = await es.importar(texto(svg));
+  const ejs = es.almacen.instantanea().ejercicios;
+  check("SVG seguro (T16, columna aprobada) → importado y guardado en graficoSvg de SU ejercicio",
+    rs.estado === "importado" && ejs.find((x) => x.plantilla)?.graficoSvg === svg.ejercicios[1].grafico_svg && ejs.find((x) => !x.plantilla)?.graficoSvg === null, ver(rs));
 
   const largo = paquete();
   largo.metodos[0].titulo = "M".repeat(500);
@@ -872,8 +877,41 @@ console.log("\n · K. grafico_svg: comprobación estricta (lista blanca, < 5 KB,
   check("en el importador: SVG peligroso → svg_inseguro con su ruta", ri.estado === "rechazado" && ri.codigo === "svg_inseguro" && ri.errores[0].ruta === "$.metodos[0].grafico_svg", ver(ri));
   const seguro = paquete();
   seguro.procedimientos[0].grafico_svg = bueno;
-  const rs = await entorno().importar(texto(seguro));
-  check("…SVG seguro → sigue rechazado con svg_no_soportado (no hay destino aprobado)", rs.estado === "rechazado" && rs.codigo === "svg_no_soportado", ver(rs));
+  seguro.metodos[0].grafico_svg = bueno;
+  seguro.ejercicios[0].grafico_svg = bueno;
+  const e1 = entorno();
+  const rs = await e1.importar(texto(seguro));
+  const s1 = e1.almacen.instantanea();
+  check("…SVG seguro (T16) → importado; método, procedimiento y ejercicio guardan graficoSvg EXACTO (no se reescribe)",
+    rs.estado === "importado" && s1.procedimientos.length === 2 && s1.procedimientos.every((x) => x.graficoSvg === bueno)
+    && s1.ejercicios.find((x) => !x.plantilla)?.graficoSvg === bueno && s1.ejercicios.find((x) => x.plantilla)?.graficoSvg === null, ver(rs));
+  const ej0 = s1.ejercicios.find((x) => !x.plantilla);
+  check("…la copia inmutable de la versión (pertenencia) incluye el gráfico", s1.miembros.find((m) => m.ejercicioId === ej0.id)?.contenido?.graficoSvg === bueno);
+  const otro = bueno.replace("<title>Recta</title>", "<title>Recta B</title>");
+  const v2 = structuredClone(seguro);
+  v2.ejercicios[0].grafico_svg = otro;
+  const r2 = await e1.importar(texto(v2));
+  const s2 = e1.almacen.instantanea();
+  const ej0v2 = s2.ejercicios.find((x) => x.id === ej0.id);
+  check("…v2 con OTRO gráfico → misma fila de ejercicio (no se duplica) y graficoSvg actualizado",
+    r2.estado === "importado" && r2.version === 2 && s2.ejercicios.filter((x) => !x.plantilla && x.estado !== "ARCHIVADO").length === 1 && ej0v2?.graficoSvg === otro, ver(r2));
+  const v3 = structuredClone(v2);
+  delete v3.ejercicios[0].grafico_svg;
+  v3.ejercicios[0].grafico_svg = null;
+  const r3 = await e1.importar(texto(v3));
+  check("…v3 SIN gráfico → se quita (graficoSvg null), no queda el anterior", r3.estado === "importado" && e1.almacen.instantanea().ejercicios.find((x) => x.id === ej0.id)?.graficoSvg === null, ver(r3));
+
+  // Mostrar (lib/graficos/svg-servidor.ts): se vuelve a comprobar y sale como data: para un <img>.
+  const g = graficoParaMostrar(bueno);
+  check("mostrar: SVG seguro → data:image/svg+xml;base64 con los MISMOS bytes y alt del <title>",
+    g && g.src.startsWith("data:image/svg+xml;base64,") && Buffer.from(g.src.split(",")[1], "base64").toString("utf8") === bueno && g.alt === "Recta", JSON.stringify(g));
+  check("mostrar: SVG peligroso guardado por otra vía → null (no se muestra ni se «arregla»)",
+    graficoParaMostrar(`<svg ${NS} onload="alert(1)"></svg>`) === null && graficoParaMostrar(`<svg ${NS}><script>x</script></svg>`) === null);
+  check("mostrar: null / vacío → null", graficoParaMostrar(null) === null && graficoParaMostrar("") === null && graficoParaMostrar(undefined) === null);
+  check("mostrar: 5 KB o más → null", graficoParaMostrar(`<svg ${NS}>${'<rect width="1" height="1"/>'.repeat(200)}</svg>`) === null);
+  check("alt: entidades decodificadas y espacios normalizados; sin <title> → genérico",
+    textoAlternativoSvg(`<svg ${NS}><title> A &amp; B
+  &lt;3 &#x41;</title></svg>`) === "A & B <3 A" && textoAlternativoSvg(`<svg ${NS}></svg>`) === "Gráfico del enunciado");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

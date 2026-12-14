@@ -19,9 +19,11 @@
  *
  * Identidad: sha256 de los bytes UTF-8 exactos (direccionamiento por contenido).
  *
- * ESTO NO DECIDE DÓNDE SE GUARDA: hoy no hay destino aprobado para SVG
- * (ingesta/T6_1_INTEGRACION.md §2), así que el importador sigue rechazando un
- * SVG válido con `svg_no_soportado`; uno peligroso, con `svg_inseguro`.
+ * Destino (T16, aprobado por el cliente el 14-12-2026): la columna
+ * `grafico_svg` de `ejercicios` y `procedimientos`. El importador guarda un SVG
+ * que pasa esta comprobación y rechaza el resto con `svg_inseguro`; la app la
+ * repite en el servidor antes de mostrarlo (`lib/graficos/svg-servidor.ts`) y
+ * sólo lo dibuja como `<img>` (los navegadores no ejecutan nada en ese modo).
  */
 
 import { createHash } from "node:crypto";

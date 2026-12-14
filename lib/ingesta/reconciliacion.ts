@@ -78,6 +78,7 @@ export function mismoContenido(e: EjercicioExistente, p: EjercicioPlan): boolean
     canonico(e.pasos) === canonico(p.pasos) &&
     canonico(e.pistas) === canonico(p.pistas) &&
     (e.capacidadCneb ?? null) === p.capacidadCneb &&
+    (e.graficoSvg ?? null) === (p.graficoSvg ?? null) &&
     metadatosDeContenido(e.metadatos) === metadatosDeContenido(p.metadatos)
   );
 }

@@ -14,6 +14,7 @@ import { idsDelSubarbol, temasDisponiblesPara } from "@/lib/leccion/disponibles"
 import { dondeProcedimientosDelAlumno } from "@/lib/docente/procedimientos-servidor";
 import { puedeEntregar, type DetalleEjercicio } from "@/lib/docente/aulas";
 import { temaPorMotor } from "@/lib/leccion/temas";
+import { graficoParaMostrar } from "@/lib/graficos/svg-servidor";
 
 export const metadata: Metadata = { title: "Lección" };
 export const dynamic = "force-dynamic";
@@ -147,12 +148,15 @@ export default async function PaginaLeccion({
       });
       const niveles = await prisma.ejercicio.findMany({
         where: { id: { in: tarea.ejercicioIds } },
-        select: { id: true, nivel: true },
+        // T16: el gráfico vectorial se lee del banco (no se congela al asignar:
+        // `tarea_ejercicios` no tiene columna para él) y se vuelve a comprobar.
+        select: { id: true, nivel: true, graficoSvg: true },
       });
       const nivelPorId = new Map(niveles.map((e) => [e.id, e.nivel]));
+      const graficoPorId = new Map(niveles.map((e) => [e.id, graficoParaMostrar(e.graficoSvg)]));
       const ordenados = congelados.flatMap((c) =>
         c.ejercicioId
-          ? [{ id: c.ejercicioId, enunciado: c.enunciado, imagenUrl: c.imagenUrl, nivel: nivelPorId.get(c.ejercicioId) ?? tarea.dificultad ?? "BASICO" }]
+          ? [{ id: c.ejercicioId, enunciado: c.enunciado, imagenUrl: c.imagenUrl, grafico: graficoPorId.get(c.ejercicioId) ?? null, nivel: nivelPorId.get(c.ejercicioId) ?? tarea.dificultad ?? "BASICO" }]
           : [],
       );
 

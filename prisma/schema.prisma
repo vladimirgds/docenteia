@@ -997,6 +997,11 @@ model Ejercicio {
   /// IMAGEN DEL ENUNCIADO (observación del cliente): un gráfico opcional
   /// (PNG, JPG o WebP de hasta 2 MB) que el alumno ve encima del problema.
   imagenUrl         String?
+  /// GRÁFICO VECTORIAL (T16, aprobado por el cliente el 14-12-2026): SVG
+  /// propio de menos de 5 KB que pasó la lista blanca de lib/ingesta/svg.ts.
+  /// Se vuelve a comprobar al leerlo y sólo se muestra como <img> (data URI),
+  /// donde el navegador no ejecuta scripts. Lo escribe el importador.
+  graficoSvg        String? @map("grafico_svg")
   /// La respuesta esperada. En una plantilla es la de la primera muestra, para
   /// que el listado enseñe algo concreto; la verdad-base la da `respuestaFormula`.
   respuestaCorrecta String
@@ -1123,6 +1128,9 @@ model Procedimiento {
   /// WebP de hasta 2 MB) que se muestran junto a la pizarra 3D. Ver
   /// `lib/imagenes/almacen.ts`.
   imagenes  String[] @default([])
+  /// GRÁFICO VECTORIAL (T16): igual que `Ejercicio.graficoSvg`; también para
+  /// los métodos (`tipo = METODO`).
+  graficoSvg String? @map("grafico_svg")
   /// Preguntas de comprensión: [{ enunciado, respuesta?, pistas[] }]
   preguntas Json     @default("[]")
   /// Pistas generales del procedimiento, de la más suave a la más concreta.

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TextoMatematico } from "@/components/math";
 import { ImagenEnunciado } from "@/components/estudiante/imagen-enunciado";
+import { GraficoEnunciado, type GraficoVista } from "@/components/estudiante/grafico-enunciado";
 import { PizarraAlumno } from "@/components/pizarra/pizarra-alumno";
 import type { VistaPizarra } from "@/components/pizarra/pizarra-interactiva";
 import { pedir } from "@/lib/docente/cliente";
@@ -20,6 +21,8 @@ interface EjercicioDeBanco {
   nivel: string | null;
   /** Ronda 6: gráfico del enunciado (copia congelada al asignar). */
   imagenUrl?: string | null;
+  /** T16: gráfico vectorial, ya comprobado en el servidor. */
+  grafico?: GraficoVista | null;
 }
 
 interface Props {
@@ -41,7 +44,7 @@ interface TutorVista {
   pista?: string | null;
   quedanPistas?: number;
   repaso?: { id: string; titulo: string } | null;
-  equivalente?: { id: string; enunciado: string; imagenUrl?: string | null } | null;
+  equivalente?: { id: string; enunciado: string; imagenUrl?: string | null; grafico?: GraficoVista | null } | null;
   mensaje: string;
 }
 
@@ -51,6 +54,7 @@ interface EquivalenteVista {
   id: string;
   enunciado: string;
   imagenUrl?: string | null;
+  grafico?: GraficoVista | null;
 }
 
 /**
@@ -343,6 +347,7 @@ export function TareaDeBanco({ tareaId, titulo, ejercicios, limiteReintentos, in
                   <TextoMatematico texto={ejercicios[revisando].enunciado} />
                 </p>
                 <ImagenEnunciado url={ejercicios[revisando].imagenUrl} compacta className="mt-2 max-w-sm" />
+                <GraficoEnunciado grafico={ejercicios[revisando].grafico} compacto className="mt-2 max-w-sm" />
                 <p className="mt-1 font-medium">
                   Tu respuesta: <TextoMatematico texto={resultados[revisando].respuestaDada} />
                 </p>
@@ -403,6 +408,7 @@ export function TareaDeBanco({ tareaId, titulo, ejercicios, limiteReintentos, in
                       <TextoMatematico texto={ejercicios[revisando].enunciado} />
                     </p>
                     <ImagenEnunciado url={ejercicios[revisando].imagenUrl} compacta className="mt-2 max-w-sm" />
+                    <GraficoEnunciado grafico={ejercicios[revisando].grafico} compacto className="mt-2 max-w-sm" />
                     <p className="mt-1">
                       Tu respuesta: <TextoMatematico texto={resultados[revisando].respuestaDada} />
                     </p>
@@ -449,6 +455,7 @@ export function TareaDeBanco({ tareaId, titulo, ejercicios, limiteReintentos, in
                 <TextoMatematico texto={activo.enunciado} />
               </div>
               <ImagenEnunciado url={activo.imagenUrl} />
+              <GraficoEnunciado grafico={activo.grafico} />
               <form
                 className="flex gap-2"
                 onSubmit={(e) => {
@@ -536,6 +543,7 @@ export function TareaDeBanco({ tareaId, titulo, ejercicios, limiteReintentos, in
               <TextoMatematico texto={equivalente.enunciado} />
             </div>
             <ImagenEnunciado url={equivalente.imagenUrl} />
+            <GraficoEnunciado grafico={equivalente.grafico} />
             <form
               className="flex gap-2"
               onSubmit={(e) => {

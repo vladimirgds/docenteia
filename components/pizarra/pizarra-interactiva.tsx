@@ -14,6 +14,7 @@ import { OPCIONES_KATEX, PREFIJO_TERMINO, latexConTerminos } from "@/lib/pizarra
 import { Secuenciador, construirSegmentos, type Instantanea } from "@/lib/pizarra/secuenciador";
 import { crearLocutorNavegador, decirFrase } from "@/lib/pizarra/voz-navegador";
 import type { Paso } from "@/lib/docente/procedimientos";
+import { GraficoEnunciado, type GraficoVista } from "@/components/estudiante/grafico-enunciado";
 
 /**
  * PIZARRA CONVERSACIONAL INTERACTIVA (PMV 3 · HITO 3).
@@ -43,6 +44,8 @@ export interface VistaPizarra {
   pistas: number;
   /** Ronda 6: hasta 2 imágenes de apoyo que el docente adjuntó a la clase. */
   imagenes?: string[];
+  /** T16: gráfico vectorial del procedimiento, ya comprobado en el servidor. */
+  grafico?: GraficoVista | null;
 }
 
 export interface RespuestaCorreccion {
@@ -598,6 +601,14 @@ export function PizarraInteractiva({ procedimiento, modo, onResponder, onPista }
           </p>
         </section>
       </div>
+
+      {/* T16: gráfico vectorial del procedimiento (sólo como <img>). */}
+      {procedimiento.grafico && (
+        <section aria-label="Gráfico" className="space-y-2">
+          <h2 className="text-sm font-medium text-muted-foreground">Gráfico</h2>
+          <GraficoEnunciado grafico={procedimiento.grafico} className="max-w-xl" />
+        </section>
+      )}
 
       {/* Ronda 6: apoyo visual del docente, junto a la explicación de la pizarra. */}
       {(procedimiento.imagenes ?? []).length > 0 && (

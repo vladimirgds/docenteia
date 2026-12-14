@@ -71,20 +71,30 @@ ejercicio["grafico_svg"] = generar({"tipo": "conjuntos", "nombres": ["A", "B"], 
 | `ingesta/tests/test_graficos_t16.py` | Cada tipo; determinismo; escapado; ángulo recto en el vértice 0; peores casos < 5 KB, también con números largos; 31 especificaciones no válidas; 1000 aleatorias con semilla fija (ninguna admitida sale del contrato); CLI | 54 ✓ |
 | `npm run qa:t16-graficos-svg` | Ejemplos, peores casos y 491 aleatorias pasan **`comprobarSvg` de la app**; control: `role`, `<script>` y `on*` siguen rechazándose | 10 ✓ |
 
-## 5. Lo que falta decidir: dónde se guarda el SVG en la app
+## 5. Dónde se guarda el SVG en la app (decidido: opción b)
 
-El importador **sigue respondiendo `svg_no_soportado`** a un SVG seguro
-(T6.1, [`T6_1_INTEGRACION.md`](T6_1_INTEGRACION.md) §2). El almacén de
-imágenes sólo admite PNG, JPEG y WebP, y servir SVG tiene implicaciones de
-seguridad. Este generador no cambia eso.
+El cliente **aprobó el 14-12-2026** la columna de texto `grafico_svg` en
+métodos, procedimientos y ejercicios, mostrada saneada y sin ejecutar nada.
+Se descartaron rasterizar a PNG (pierde nitidez) y ampliar el almacén de
+imágenes a `image/svg+xml` (más superficie de ataque).
 
-**Opciones, a decidir por el cliente:**
-
-| Opción | Esquema | Qué implica |
+| Pieza | Dónde | Qué hace |
 |---|---|---|
-| **a) Rasterizar a PNG al importar** y reutilizar `imagenUrl` | Sin cambios | Se convierte el SVG validado en PNG con `sharp`, que ya llega con Next; habría que declararlo como dependencia. Se pierde la nitidez vectorial al ampliar. |
-| **b) Columna de texto `grafico_svg`** en métodos, procedimientos y ejercicios, mostrada con `<img src="data:image/svg+xml,…">` | **Columna nueva** (aprobación) | Vectorial y ligero. Dentro de `<img>` el navegador no ejecuta scripts, y además pasa la lista blanca. |
-| **c) Ampliar el almacén a `image/svg+xml`** | Infraestructura (bucket) | Es la que más revisión de seguridad exige (T6.1 §2.1, puntos 1–3). **No se recomienda.** |
+| Migración | `prisma/migrations/20261214100000_grafico_svg` | `grafico_svg TEXT NULL` en `ejercicios` y `procedimientos` (los métodos son procedimientos `METODO`). Aditiva: ninguna fila cambia. CHECK `octet_length < 5120` como red de seguridad. Reversión en el propio archivo. |
+| Importador | `lib/ingesta/mapeo.ts` | Un SVG que pasa `comprobarSvg` se guarda **tal cual** en `graficoSvg`; uno peligroso o de 5 KB o más sigue rechazando el paquete con `svg_inseguro` y su ruta. Ya no se emite `svg_no_soportado`. Un gráfico distinto en una versión nueva actualiza la misma fila del ejercicio; quitarlo lo deja en `null`. |
+| Mostrar | `lib/graficos/svg-servidor.ts` | Cada vez que sale hacia un navegador se **vuelve a comprobar** con la misma lista blanca (si no pasa, no se muestra; nunca se «arregla») y se convierte en `data:image/svg+xml;base64,…`. El texto alternativo sale del `<title>`. |
+| Componente | `components/estudiante/grafico-enunciado.tsx` | Sólo `<img>`: el navegador no ejecuta scripts ni carga recursos de un SVG dentro de un `<img>`. Nunca `dangerouslySetInnerHTML`, `<object>` ni `<iframe>`. |
+| Vistas del alumno | `app/estudiante/leccion/page.tsx`, `components/estudiante/tarea-de-banco.tsx`, `lib/tutoria/servidor.ts`, `lib/pizarra/servidor.ts`, `components/pizarra/pizarra-interactiva.tsx` | Tarea del banco (ejercicio activo, revisión y equivalente del tutor) y pizarra del procedimiento. |
 
-**Recomendación:** b). Mientras se decide, el generador ya sirve para el
-piloto: los SVG viajan en el JSON del capítulo y el validador los comprueba.
+**Limitación conocida (pendiente de decisión del cliente):** la copia
+congelada de una tarea al asignarla (`tarea_ejercicios`) y el historial de
+versiones del ejercicio (`ejercicio_versiones`) **no** tienen columna para el
+gráfico. La tarea muestra el gráfico **actual** del ejercicio, y el historial
+guarda el gráfico de cada versión del paquete sólo en la copia inmutable de
+la pertenencia (`paquete_curricular_ejercicios.contenido`, bloque A).
+Congelarlo también ahí son dos columnas más que no están aprobadas.
+
+**Pruebas:** `qa/ingesta-importador.mjs` §K (importación a la columna, v2 que
+cambia el gráfico, v3 que lo quita, re-comprobación al mostrar, texto
+alternativo) y `qa/ingesta-bd-pglite.mjs` §T16 (tipo de columna, 5119 B
+admitido, 5120 B y 2600 «ñ» rechazados por el CHECK, bloque A encima, reversión).

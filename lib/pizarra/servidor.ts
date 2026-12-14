@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { graficoParaMostrar } from "@/lib/graficos/svg-servidor";
 import { leerPasos, leerPreguntas } from "@/lib/docente/procedimientos";
 import { dondeProcedimientosDelAlumno } from "@/lib/docente/procedimientos-servidor";
 
@@ -45,6 +46,7 @@ const SELECCION = {
   preguntas: true,
   pistas: true,
   imagenes: true,
+  graficoSvg: true,
   repasoId: true,
   verificado: true,
   nodo: { select: { id: true, titulo: true } },
@@ -85,5 +87,7 @@ export function vistaParaAlumno(p: ProcedimientoCompleto) {
     })),
     pistas: p.pistas.length,
     imagenes: p.imagenes,
+    // T16: comprobado otra vez aquí; viaja como `data:` para un `<img>`.
+    grafico: graficoParaMostrar(p.graficoSvg),
   };
 }
