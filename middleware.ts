@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { authConfig } from "@/auth.config";
 import { INICIO_POR_ROL, puedeAcceder, zonaDe } from "@/lib/rbac";
+import { esRutaRetirada } from "@/lib/docente/modulos-retirados";
 
 // El middleware corre en el edge: usa sólo authConfig, sin Prisma ni bcrypt.
 const { auth } = NextAuth(authConfig);
@@ -45,6 +46,12 @@ export default auth((req) => {
     return NextResponse.redirect(
       new URL(INICIO_POR_ROL[usuario.rol], req.nextUrl),
     );
+  }
+
+  // T17: módulos del docente retirados por el cliente (Banco, Procedimientos,
+  // Métodos, Habilidades). Ocultos, no borrados: ver lib/docente/modulos-retirados.ts.
+  if (esRutaRetirada(pathname)) {
+    return NextResponse.redirect(new URL("/docente", req.nextUrl));
   }
 
   return NextResponse.next();

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
+import { esRutaRetirada } from "@/lib/docente/modulos-retirados";
 
 /**
  * Barra de secciones del panel docente.
@@ -29,7 +30,8 @@ const SECCIONES = [
   { href: "/docente/asignar-tarea", titulo: "Asignar tarea" },
   // PMV 3 · HITO 4: progreso de los alumnos con el tutor adaptativo.
   { href: "/docente/tutoria", titulo: "Tutoría" },
-];
+  // T17: sin los módulos retirados por el cliente (lib/docente/modulos-retirados.ts).
+].filter((s) => !esRutaRetirada(s.href));
 
 export function NavegacionDocente() {
   const ruta = usePathname();
