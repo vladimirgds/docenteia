@@ -1,8 +1,15 @@
 # Guía de operación · Cargar un capítulo al banco de ejercicios
 
 Para el **Administrador** de la plataforma. Acompaña al video
-`MentorIA-flujo-carga-capitulo.webm` (3 min 41 s, entorno de prueba local, capítulo de
-demostración con datos sintéticos).
+`MentorIA-flujo-carga-capitulo.mp4` (3 min 41 s, entorno de prueba local, capítulo de
+demostración con datos sintéticos validado contra un catálogo de demostración).
+
+**El archivo debe usar la redacción literal del catálogo CNEB del servidor.** En
+staging es el catálogo oficial del MINEDU: competencia, capacidades y desempeño
+se copian tal cual. Una competencia que no está en el catálogo da el error
+`competencia_desconocida` y el capítulo queda «sin identidad». El ejemplo
+`ejemplo-capitulo-correcto-cneb.json` usa la redacción oficial de 1.º de
+Secundaria y pasa sin errores.
 
 Las tres pantallas se usan **siempre en este orden**:
 
@@ -35,6 +42,11 @@ Las tres pantallas se usan **siempre en este orden**:
 3. Si dice **«Listo para importar»**: «2. Importar Paquete JSON» y confirmar.
    Las **advertencias** no impiden importar; los **errores** sí, y el botón no
    se habilita.
+   - La vista previa también revisa el **banco**: si un ejercicio ya existe con
+     el mismo enunciado y nivel en otro capítulo (o en los ejercicios antiguos),
+     sale **«Rechazado»** con `colision_ejercicio_maestro`, la ruta del ejercicio
+     (`$.ejercicios[n]`) y el tema que ya lo tiene. Se cambia o se quita ese
+     ejercicio del archivo y se vuelve a previsualizar.
 4. Resultado **«Importado»**. Todo quedó en **borrador** y ningún alumno lo ve.
 5. «Últimos intentos» registra cada carga. El mismo archivo otra vez sale
    **«Ya importado»** y no duplica nada.
@@ -56,6 +68,9 @@ guardado. Es sólo lectura.
 ## Qué evita errores de carga
 
 - No importar un capítulo que en el paso 1 muestra errores.
+- Copiar competencia, capacidades y desempeño **literalmente** del catálogo CNEB.
+- No repetir un ejercicio (mismo enunciado y nivel) que ya esté en otro
+  capítulo: la vista previa lo rechaza.
 - Revisar e importar **el mismo** archivo.
 - Volver a importar un archivo ya cargado no hace daño: sale «Ya importado».
 - Si un capítulo corregido se importa de nuevo, la previsualización avisa de

@@ -222,6 +222,14 @@ export function crearAlmacenMemoria({ bloqueo = true, fallos = {} } = {}) {
             })
             .map((e) => clonar(e));
         },
+        async ejerciciosMaestroConClave(claves, excluir) {
+          await pausa();
+          const fuera = new Set(excluir);
+          const buscadas = new Set(claves.map((k) => `${k.motor}|${k.nivel}|${k.enunciado}`));
+          return [...trabajo.ejercicios.values()]
+            .filter((e) => e.ambito === "MAESTRO" && e.motor !== null && !fuera.has(e.id) && buscadas.has(`${e.motor}|${e.nivel}|${e.enunciado}`))
+            .map((e) => ({ motor: e.motor, nivel: e.nivel, enunciado: e.enunciado, tema: (e.nodoId && trabajo.nodos.get(e.nodoId)?.titulo) ?? null }));
+        },
         async actualizarEjercicio(ejercicioId, cambio) {
           await pausa();
           quizaFallar("actualizarEjercicio", cambio);

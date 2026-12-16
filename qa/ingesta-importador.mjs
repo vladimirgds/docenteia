@@ -766,6 +766,25 @@ console.log("\n · J. B6: un ejercicio es la MISMA fila en todas las versiones d
   check("misma clave (motor, nivel, enunciado) en OTRA unidad → colision_ejercicio_maestro; no se adopta", ro.estado === "fallido"
     && ro.codigo === "colision_ejercicio_maestro" && igual(otra.almacen.instantanea().ejercicios, antesO.ejercicios), ver(ro));
 
+  // T20: la vista previa detecta el choque ANTES de importar (antes decía «importable»).
+  const prev = (almacen, p) => previsualizarPaqueteCurricular(texto(p), SUPERADMIN, { validar: validadorFalso(), almacen });
+  const antesPv = JSON.stringify(otra.almacen.instantanea());
+  const pvo = await prev(otra.almacen, paquete({ motorId: "lineales", capitulo: "SINT-CAP-07" }));
+  check("T20 · vista previa: choque con OTRA unidad → rechazado, colision_ejercicio_maestro", pvo.estado === "rechazado" && pvo.codigo === "colision_ejercicio_maestro", ver(pvo));
+  check("  …un error por ejercicio, con su ruta y el tema que ya lo tiene", pvo.errores.length >= 1 && pvo.errores.every((h) => h.codigo === "colision_ejercicio_maestro" && /^\$\.ejercicios\[\d+\]$/.test(h.ruta))
+    && pvo.errores.some((h) => h.ruta === "$.ejercicios[0]" && h.mensaje.includes("«Tema sintético de ecuaciones»")), ver(pvo.errores));
+  check("  …el mensaje no copia el enunciado del paquete", !JSON.stringify(pvo.errores).includes("x + 5 = 12"), ver(pvo.errores));
+  check("  …y la vista previa no escribe nada", JSON.stringify(otra.almacen.instantanea()) === antesPv);
+  const conSemilla = crearAlmacenMemoria();
+  conSemilla.sembrar("ejercicios", { id: "ej-semilla-t20", ambito: "MAESTRO", institucionId: null, paqueteId: null, nodoId: null, motor: "ECUACIONES_LINEALES", nivel: "BASICO", enunciado: "x + 5 = 12", respuestaCorrecta: "7", estado: "PUBLICADO", metadatos: {} });
+  const pvs = await prev(conSemilla, paquete({ motorId: "lineales" }));
+  check("T20 · vista previa: choque con la SEMILLA (sin tema) → rechazado, «en el catálogo maestro»", pvs.estado === "rechazado" && pvs.codigo === "colision_ejercicio_maestro"
+    && pvs.errores.some((h) => h.ruta === "$.ejercicios[0]" && h.mensaje.includes("en el catálogo maestro")), ver(pvs));
+  const pvc = await prev(otra.almacen, paquete({ motorId: "lineales", capitulo: "SINT-CAP-08" }));
+  check("T20 · vista previa: la MISMA unidad (sus ejercicios se reutilizan) no es choque", pvc.estado !== "rechazado" && pvc.codigo !== "colision_ejercicio_maestro", ver(pvc));
+  const pvl = await prev(crearAlmacenMemoria(), paquete({ motorId: "lineales" }));
+  check("T20 · vista previa: catálogo vacío → importable, sin errores", pvl.estado === "importable" && pvl.errores.length === 0, ver(pvl));
+
   // Ejercicio maestro de la semilla movido al tema importado (paqueteId null): no es de la unidad.
   const sem = entorno();
   await sem.importar(texto(paquete()));

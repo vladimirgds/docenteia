@@ -425,10 +425,58 @@ export async function previsualizarPaqueteCurricular(
       const publicada = (await tx.buscarNodoPorClave(clave))?.estado === "PUBLICADO";
       return { tipo: publicada ? ("correccion_en_borrador" as const) : ("nueva_version" as const), versionVigente: vigente.version, versionSiguiente: siguiente };
     });
+    if (efecto.tipo === "bloqueado_clave_derivada" || efecto.tipo === "bloqueado_correccion_pendiente") return { ...previa, efecto };
+    // T20: un ejercicio NUEVO que ya ocupa su clave en el catálogo maestro (otro
+    // capítulo, la semilla) haría fallar la importación entera. Se avisa aquí.
+    const choques = await deps.almacen.transaccion((tx) => choquesConCatalogo(tx, p.listo.plan, p.listo.identidad));
+    if (choques.length > 0) {
+      return {
+        ...previa,
+        estado: "rechazado",
+        codigo: "colision_ejercicio_maestro",
+        mensaje: `${choques.length === 1 ? "un ejercicio ya existe" : `${choques.length} ejercicios ya existen`} en el catálogo maestro con el mismo enunciado y nivel: cámbialos o quítalos del paquete`,
+        efecto,
+        errores: choques,
+      };
+    }
     return { ...previa, efecto };
   } catch {
     return previa; // sin lectura del estado, el efecto queda «desconocido»
   }
+}
+
+const NIVEL_LEGIBLE: Record<string, string> = { BASICO: "básico", INTERMEDIO: "intermedio", AVANZADO: "avanzado" };
+
+/**
+ * T20 · Sólo lectura. Los ejercicios del plan que la importación CREARÍA y que
+ * chocarían con `ejercicios_maestro_unico`. Se reconcilian como en `persistir`
+ * (los que ya son de la unidad se reutilizan o actualizan: no chocan). El
+ * mensaje no copia el enunciado: nombra la ruta, el nivel y el tema que ya lo
+ * tiene.
+ */
+async function choquesConCatalogo(tx: OperacionesTransaccion, plan: PlanImportacion, identidad: IdentidadUnidad): Promise<HallazgoImportacion[]> {
+  const nodo = await tx.buscarNodoPorClave(identidad.clave);
+  const existentes = nodo ? await tx.ejerciciosDeUnidad(nodo.id, identidad.capituloId, identidad.competenciaId) : [];
+  const rec = reconciliarEjercicios(plan.ejercicios, existentes);
+  if (!rec.ok) return [];
+  const nuevos = rec.decisiones.filter((d) => d.accion === "CREADO" && d.plan.motor !== null).map((d) => d.plan);
+  if (nuevos.length === 0) return [];
+  const ocupadas = await tx.ejerciciosMaestroConClave(
+    nuevos.map((e) => ({ motor: e.motor as Tema, nivel: e.nivel, enunciado: e.enunciado })),
+    existentes.map((e) => e.id),
+  );
+  const temaDe = new Map(ocupadas.map((o) => [`${o.motor}|${o.nivel}|${o.enunciado}`, o.tema]));
+  return nuevos.flatMap((e) => {
+    const k = `${e.motor}|${e.nivel}|${e.enunciado}`;
+    if (!temaDe.has(k)) return [];
+    const tema = temaDe.get(k);
+    return [{
+      codigo: "colision_ejercicio_maestro",
+      ruta: e.ruta,
+      mensaje: `ya existe un ejercicio con el mismo enunciado y nivel (${NIVEL_LEGIBLE[e.nivel] ?? e.nivel.toLowerCase()}) ${tema ? `en el tema «${tema}»` : "en el catálogo maestro"}`,
+      componente: "T6" as const,
+    }];
+  });
 }
 
 // ── Transacción ─────────────────────────────────────────────────────────────

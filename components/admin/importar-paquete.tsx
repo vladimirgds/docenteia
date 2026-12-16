@@ -262,7 +262,7 @@ export function ImportarPaquete() {
               </p>
             )}
             {previa.estado !== "duplicado" && <Conteo conteos={previa.conteos} />}
-            {previa.estado !== "duplicado" && EFECTOS[previa.efecto.tipo] && <p className="text-sm">{EFECTOS[previa.efecto.tipo]}</p>}
+            {previa.estado !== "duplicado" && previa.estado !== "rechazado" && EFECTOS[previa.efecto.tipo] && <p className="text-sm">{EFECTOS[previa.efecto.tipo]}</p>}
             {previa.sha256 && <p className="break-all font-mono text-xs text-muted-foreground">sha256 {previa.sha256}</p>}
             <Hallazgos titulo="Errores" lista={previa.errores} omitidos={previa.erroresOmitidos} />
             <Hallazgos titulo="Advertencias" lista={previa.advertencias} omitidos={previa.advertenciasOmitidas} />
