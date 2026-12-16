@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -135,6 +136,7 @@ async function leerError(r: Response): Promise<string> {
 }
 
 export function ImportarPaquete() {
+  const router = useRouter();
   const entrada = useRef<HTMLInputElement>(null);
   const [archivo, setArchivo] = useState<{ nombre: string; bytes: ArrayBuffer } | null>(null);
   const [previa, setPrevia] = useState<Previsualizacion | null>(null);
@@ -190,8 +192,12 @@ export function ImportarPaquete() {
         body: archivo.bytes,
       });
       const cuerpo = await r.clone().json().catch(() => null);
-      if (cuerpo?.importacion) setResultado(cuerpo.importacion as Importacion);
-      else setError(await leerError(r));
+      if (cuerpo?.importacion) {
+        setResultado(cuerpo.importacion as Importacion);
+        // La tabla «Últimos intentos» la pinta el servidor: sin esto seguía
+        // diciendo «todavía no se ha importado ningún paquete» hasta recargar.
+        router.refresh();
+      } else setError(await leerError(r));
     } catch {
       setError("No se pudo contactar con el servidor.");
     } finally {

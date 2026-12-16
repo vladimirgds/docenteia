@@ -23,8 +23,8 @@ usan los tres sitios donde el motor lee un enunciado:
 | `lib/docente/ejercicios.ts` (`pasosDeterministas`) | los pasos de resolución |
 
 Así lo que se **verifica** al importar y lo que se **califica** al alumno salen
-del mismo texto. El enunciado se **guarda en LaTeX** y el alumno lo ve compuesto
-con KaTeX, igual que antes.
+del mismo texto. El enunciado se **guarda en LaTeX** y se muestra compuesto
+con KaTeX (§1.1).
 
 | LaTeX | Lo que lee el motor |
 |---|---|
@@ -37,9 +37,9 @@ con KaTeX, igual que antes.
 
 **Reglas de seguridad:**
 
-- Un texto **sin LaTeX pasa intacto**. Los 400+ enunciados del banco sembrado
-  se comprueban uno a uno en la prueba: ninguno cambia, así que lo que ya se
-  calificaba se califica igual.
+- Un texto **sin LaTeX pasa intacto**. Todos los enunciados del banco
+  sembrado se comprueban uno a uno en la prueba: ninguno cambia, así que lo
+  que ya se calificaba se califica igual.
 - La llave suelta `{a}` es un hueco de plantilla en esta app y **no** se
   traduce: el validador la sigue detectando.
 - Un comando desconocido (`\int`, `\sum`…) se deja escrito. El motor no lo
@@ -50,6 +50,35 @@ con KaTeX, igual que antes.
 añade detrás un solver lineal general (`linealGeneral` en `correccion.ts`):
 sólo actúa cuando el heredado no sabe, comprueba que la ecuación es de verdad
 lineal y da la solución como fracción exacta, verificada por sustitución.
+
+### 1.1 Presentación: el alumno ve la fórmula, no las barras
+
+Al grabar el flujo completo se vio que el enunciado importado se mostraba
+**tal cual**, `\frac{x}{3} = 5` con barras. `TextoMatematico`
+(`components/math.tsx`) sólo componía el LaTeX entre `$…$`, y el contrato v2.2
+define `enunciado_katex` como fórmula **sin** delimitadores.
+
+- `separarLatexSinDelimitar()` (`lib/matematicas/latex-motor.ts`): si el
+  texto tiene marcas inequívocas de LaTeX y ningún `$`, se compone como una
+  fórmula. Las palabras del principio ("Resuelve:") quedan como prosa.
+- Sin LaTeX, o con `$…$`, devuelve null y manda el camino de siempre:
+  ningún enunciado del banco sembrado cambia de presentación (lo comprueba
+  la prueba).
+- Lo usan todas las pantallas con `TextoMatematico`: la tarea del alumno, su
+  resultado, el aula y la tarea del docente.
+- La tabla «Banco de ejercicios» (Administración → Ejercicios) muestra ahora el
+  enunciado compuesto, como lo verá el alumno. Las plantillas se dejan tal
+  cual (`{a}x = {b}`), porque compuestas `{a}` se vería `(a)`.
+
+**Otros dos arreglos de interfaz** vistos en la misma grabación:
+
+- «Importar Paquete JSON»: la tabla «Últimos intentos» se actualiza al
+  terminar la importación. Antes seguía diciendo «todavía no se ha importado
+  ningún paquete» hasta recargar.
+- Ejercicios: «Generar borradores» decía «Generando…» mientras se publicaba
+  cualquier ejercicio, porque compartía el indicador de ocupado. Parecía que se
+  estaba llamando a la IA; no se llamaba. Ahora sólo lo dice durante una
+  generación.
 
 ## 2. Límites que quedan
 
@@ -65,7 +94,7 @@ lineal y da la solución como fracción exacta, verificada por sustitución.
 
 | Prueba | Resultado |
 |---|---|
-| `npm run qa:t19-latex-motor` (nueva: traducción, calificación, banco sin cambios, validador, capítulo de demostración) | 40/40 |
+| `npm run qa:t19-latex-motor` (nueva: traducción, calificación, banco sin cambios, validador, capítulo de demostración, presentación) | 47/47 |
 | `qa:t18-importar-paquete-navegador` (ahora con el capítulo completo, 4 ejercicios, incluido `\frac{x}{3} = 5`) | 20/20 |
 | typecheck | sin errores |
 | `diagnostico`, `hito1`, `hito2`, `rigor`, `matematicas`, `diagnostico-nivel`, `qa`, `leccion`, `mandos`, `preflight` | sin fallos |

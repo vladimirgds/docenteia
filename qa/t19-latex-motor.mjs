@@ -10,7 +10,11 @@
 //
 // Sin base de datos ni servidor.
 
-import { latexAMotor, pareceLatex } from "../lib/matematicas/latex-motor.ts";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { latexAMotor, pareceLatex, separarLatexSinDelimitar } from "../lib/matematicas/latex-motor.ts";
 import { resolverConDetalle, resolverEjercicio } from "../lib/leccion/correccion.ts";
 import { validarEjercicio } from "../lib/docente/validador.ts";
 import { pasosDeterministas } from "../lib/docente/ejercicios.ts";
@@ -103,6 +107,22 @@ const planLatex = mapeo.ok ? mapeo.plan.ejercicios.find((e) => e.enunciado === r
 check("…con sus 4 ejercicios; el de LaTeX se guarda en LaTeX, respuesta 15, verificado",
   mapeo.ok && mapeo.plan.ejercicios.length === 4 && planLatex?.respuestaCorrecta === "15" && planLatex?.informeValidacion?.verificado === true,
   mapeo.ok ? { n: mapeo.plan.ejercicios.length, r: planLatex?.respuestaCorrecta } : "");
+
+console.log("\n · F. El alumno ve la fórmula compuesta, no las barras");
+const partes = separarLatexSinDelimitar(r`\frac{x}{3} = 5`);
+check("\\frac{x}{3} = 5 (sin $) → una fórmula para KaTeX", partes?.length === 1 && partes[0].tipo === "linea" && partes[0].contenido === r`\frac{x}{3} = 5`, partes);
+const conProsa = separarLatexSinDelimitar(r`Resuelve: \frac{x+1}{2} = 4`);
+check("«Resuelve: …» → la palabra queda como prosa y el resto es fórmula",
+  conProsa?.length === 2 && conProsa[0].tipo === "texto" && conProsa[0].contenido === "Resuelve: " && conProsa[1].contenido === r`\frac{x+1}{2} = 4`, conProsa);
+check("con $…$ no interviene: manda el camino de siempre", separarLatexSinDelimitar(r`$\frac{1}{2}$ de 10`) === null);
+check("ni con texto plano ni con plantillas ({a}x = {b})", separarLatexSinDelimitar("2x - 3 = 11") === null && separarLatexSinDelimitar("{a}x = {b}") === null);
+check(`ningún enunciado del banco sembrado cambia de presentación`, banco.every((e) => separarLatexSinDelimitar(e.enunciado) === null));
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const componente = readFileSync(path.join(raiz, "components/math.tsx"), "utf8");
+check("TextoMatematico usa esta separación antes de la detección en notación plana",
+  componente.indexOf("separarLatexSinDelimitar(texto)") > componente.indexOf("separarFormulas(texto)") && componente.indexOf("separarLatexSinDelimitar(texto)") < componente.indexOf("separarProsaYMatematicas(texto)"));
+const gestor = readFileSync(path.join(raiz, "components/docente/gestor-ejercicios.tsx"), "utf8");
+check("la tabla «Banco de ejercicios» muestra el enunciado compuesto (TextoMatematico)", /<TextoMatematico texto=\{e\.enunciado\} \/>/.test(gestor));
 
 console.log(`\n ${ok} comprobaciones superadas · ${fallos.length} fallidas\n`);
 process.exit(fallos.length === 0 ? 0 : 1);

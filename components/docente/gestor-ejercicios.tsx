@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
-import { Math } from "@/components/math";
+import { Math, TextoMatematico } from "@/components/math";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -161,6 +161,9 @@ const VACIO: Formulario = {
 export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props) {
   const router = useRouter();
   const [ocupado, iniciar] = useTransition();
+  // «Generando…» sólo mientras se genera con IA: `ocupado` lo comparten todas las
+  // acciones, y publicar un ejercicio hacía parecer que se estaba llamando a la IA.
+  const [generandoIA, setGenerandoIA] = useState(false);
 
   const [form, setForm] = useState<Formulario>({ ...VACIO, nodoId: temas[0]?.id ?? "" });
   const [informe, setInforme] = useState<InformeValidacion | null>(null);
@@ -341,6 +344,7 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
       setError("Elige el tema sobre el que generar borradores.");
       return;
     }
+    setGenerandoIA(true);
     iniciar(async () => {
       const r = await pedir<ResultadoIA>("/api/docente/ejercicios/borradores-ia", {
         metodo: "POST",
@@ -350,7 +354,7 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
           cantidad: iaCantidad,
           indicaciones: iaIndicaciones.trim() || undefined,
         },
-      });
+      }).finally(() => setGenerandoIA(false));
       if (!r.ok) {
         setError(r.error);
         return;
@@ -879,7 +883,7 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
               </div>
             </div>
             <Button onClick={generarConIA} disabled={ocupado}>
-              {ocupado ? "Generando…" : "Generar borradores"}
+              {generandoIA ? "Generando…" : "Generar borradores"}
             </Button>
 
             {iaResultado?.aviso && (
@@ -979,7 +983,10 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
                   {listados.map((e) => (
                     <tr key={e.id} className="border-b align-top last:border-0">
                       <td className="py-3">
-                        <div className="font-medium">{e.enunciado}</div>
+                        <div className="font-medium">
+                          {/* Una plantilla se deja tal cual: compuesta, `{a}` se vería como `(a)`. */}
+                          {e.plantilla ? e.enunciado : <TextoMatematico texto={e.enunciado} />}
+                        </div>
                         <div className="flex flex-wrap gap-1 pt-1">
                           {(() => {
                             // El alcance que rige: el suyo si lo afinó, el de su

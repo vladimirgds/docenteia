@@ -66,6 +66,29 @@ export function latexAMotor(texto: string): string {
   return canonica(s);
 }
 
+/**
+ * LaTeX SIN `$…$` → partes para componer (T19).
+ *
+ * El contrato v2.2 define `enunciado_katex` como una fórmula KaTeX, sin
+ * delimitadores: `\frac{x}{3} = 5`. El componente de texto matemático sólo
+ * componía lo que venía entre `$…$`, y lo demás lo detectaba como notación
+ * plana, así que el alumno veía `\frac{x}{3} = 5` tal cual, con barras.
+ *
+ * Si el texto lleva marcas inequívocas de LaTeX y ningún `$`, se compone como
+ * UNA fórmula. Las palabras del principio ("Resuelve:") se quedan como prosa.
+ * Devuelve null si el texto no es de este tipo: entonces manda el camino de
+ * siempre, y nada de lo que ya se mostraba cambia.
+ */
+export function separarLatexSinDelimitar(texto: string): Array<{ tipo: "texto" | "linea"; contenido: string }> | null {
+  const t = String(texto ?? "");
+  if (t.includes("$") || !pareceLatex(t)) return null;
+  const m = t.match(/^((?:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ¿¡]{2,}[,.;:!?]?\s+)*)([\s\S]+)$/);
+  const prosa = m?.[1] ?? "";
+  const formula = (m?.[2] ?? t).trim();
+  if (!formula) return null;
+  return [...(prosa ? [{ tipo: "texto" as const, contenido: prosa }] : []), { tipo: "linea" as const, contenido: formula }];
+}
+
 /** ¿Lleva el texto alguna marca inequívoca de LaTeX? */
 export function pareceLatex(texto: string): boolean {
   return /\\[a-zA-Z()[\],;!:]|\$|[\^_]\s*\{/.test(String(texto ?? ""));
