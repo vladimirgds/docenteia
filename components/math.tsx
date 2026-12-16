@@ -8,6 +8,7 @@ import {
   separarFormulas,
   separarProsaYMatematicas,
 } from "@/lib/matematicas";
+import { separarLatexSinDelimitar } from "@/lib/matematicas/latex-motor";
 import { cn } from "@/lib/utils";
 
 /**
@@ -83,6 +84,9 @@ export function TextoMatematico({
   const partes = useMemo(() => {
     const conDelimitadores = /\$[^$\n]+\$/.test(String(texto ?? ""));
     if (conDelimitadores) return separarFormulas(texto);
+    // T19: el enunciado de un capítulo importado es LaTeX sin `$` (`\frac{x}{3} = 5`).
+    const latex = separarLatexSinDelimitar(texto);
+    if (latex) return latex;
     // La detección automática entrega la fórmula en notación plana ("3x²"),
     // así que hay que traducirla antes de componerla.
     return separarProsaYMatematicas(texto).map((p) =>

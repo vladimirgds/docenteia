@@ -14,6 +14,7 @@ import {
 import { compararRespuesta } from "../matematicas/equivalencia.ts";
 import { simplificar } from "../matematicas/derivar.ts";
 import { resolverConDetalle } from "../leccion/correccion.ts";
+import { latexAMotor } from "../matematicas/latex-motor.ts";
 import { CLAVE_POR_TEMA } from "../leccion/temas.ts";
 import {
   colapsarSignos,
@@ -167,9 +168,13 @@ export function validarEjercicio(entrada: EntradaValidacion): InformeValidacion 
       );
     }
   } else {
-    if (tieneHuecos(enunciado)) {
+    // T19: las llaves de LaTeX (`\frac{x}{3}`, `x^{2}`) son argumentos de un
+    // comando, no huecos. Se mira el texto ya traducido, donde sólo sobrevive la
+    // llave suelta `{a}`, que sí es un hueco de plantilla.
+    const sinLatex = latexAMotor(enunciado);
+    if (tieneHuecos(sinLatex)) {
       errores.push(
-        `El enunciado tiene huecos (${huecosDe(enunciado)
+        `El enunciado tiene huecos (${huecosDe(sinLatex)
           .map((h) => `{${h}}`)
           .join(", ")}) pero el ejercicio no está marcado como plantilla.`,
       );

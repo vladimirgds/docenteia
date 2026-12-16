@@ -1,6 +1,7 @@
 import type { Prisma, Tema } from "@prisma/client";
 
 import { solveLinearSteps } from "../../src/preLight.js";
+import { latexAMotor } from "../matematicas/latex-motor.ts";
 import type { InformeValidacion } from "./validador.ts";
 
 /** Lo que se devuelve de cada ejercicio: el banco entero cabe en una tabla. */
@@ -94,7 +95,8 @@ export function pasosJson(enunciado: string, motor: Tema | null): Prisma.InputJs
 export function pasosDeterministas(enunciado: string, motor: Tema | null): PasoResolucion[] {
   if (motor !== "ECUACIONES_LINEALES") return [];
   try {
-    const resuelto = solveLinearSteps(enunciado);
+    // T19: los pasos se calculan sobre el mismo texto que califica el motor.
+    const resuelto = solveLinearSteps(latexAMotor(enunciado));
     const pasos = resuelto?.steps;
     if (!Array.isArray(pasos)) return [];
     return pasos

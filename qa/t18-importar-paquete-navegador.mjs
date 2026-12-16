@@ -59,10 +59,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const prisma = new PrismaClient();
 
 const [demo, conErrores] = ["demo-ecuaciones", "demo-con-errores"].map((id) => PAQUETES_DEMOSTRACION.find((p) => p.id === id).paquete);
-// Sin el ejercicio con fracción en LaTeX (`x/3 = 5` escrito con frac): el motor de la app sólo verifica notación
-// plana y lo rechaza (`ejercicio_no_valido_app`). Limitación conocida, ver
-// ingesta/T18_BLOQUE_A_Y_LIMPIEZA.md §4. Quedan 3 ejercicios (uno, plantilla).
-const bueno = { ...demo, ejercicios: demo.ejercicios.filter((e) => !String(e.enunciado_katex).includes("\\frac")).map((e, i) => ({ ...e, orden: i + 1 })) };
+// El capítulo completo: 4 ejercicios, uno con fracción en LaTeX y uno plantilla.
+// Hasta T19 el de LaTeX se rechazaba (T18 §4); ahora el motor lo lee traducido
+// y lo verifica.
+const bueno = demo;
+const LATEX = String.raw`\frac{x}{3} = 5`;
 const CODIGOS = [bueno, conErrores].map((p) => p.metadata_catalogo.codigo_paquete);
 
 async function limpiarDemostracion() {
@@ -125,27 +126,30 @@ try {
   await pagina.getByTestId("previsualizar-paquete").click();
   await pagina.getByTestId("resultado-previsualizacion").waitFor({ timeout: 180_000 });
   const textoPrev = await pagina.getByTestId("resultado-previsualizacion").innerText();
-  check("capítulo válido → «Listo para importar», unidad nueva, 3 ejercicios y su sha256",
-    (await pagina.getByTestId("estado-ingesta").innerText()) === "Listo para importar" && /Unidad nueva/.test(textoPrev) && /3 ejercicios/.test(textoPrev) && textoPrev.includes(shaBueno),
+  check("capítulo válido → «Listo para importar», unidad nueva, 4 ejercicios y su sha256",
+    (await pagina.getByTestId("estado-ingesta").innerText()) === "Listo para importar" && /Unidad nueva/.test(textoPrev) && /4 ejercicios/.test(textoPrev) && textoPrev.includes(shaBueno),
     textoPrev.slice(0, 400));
   check("…«Importar Paquete JSON» se habilita", await pagina.getByTestId("importar-paquete").isEnabled());
   await pagina.getByTestId("importar-paquete").click();
   await pagina.getByTestId("resultado-importacion").waitFor({ timeout: 180_000 });
   const textoImp = await pagina.getByTestId("resultado-importacion").innerText();
-  check("importación → «Importado», versión 1, 3 ejercicios nuevos, aviso de borrador",
-    (await pagina.getByTestId("estado-ingesta").innerText()) === "Importado" && /Versión 1/.test(textoImp) && /3 nuevos/.test(textoImp) && /borrador/.test(textoImp), textoImp.slice(0, 400));
+  check("importación → «Importado», versión 1, 4 ejercicios nuevos, aviso de borrador",
+    (await pagina.getByTestId("estado-ingesta").innerText()) === "Importado" && /Versión 1/.test(textoImp) && /4 nuevos/.test(textoImp) && /borrador/.test(textoImp), textoImp.slice(0, 400));
 
   const paq = await prisma.paqueteCurricular.findFirst({ where: { sha256: shaBueno, estado: "IMPORTADO" }, include: { ejercicios: true, procedimientos: true, temas: true, miembros: true } });
   check("base: un paquete IMPORTADO, vigente, v1, con el sha256 del archivo", Boolean(paq) && paq.vigente && paq.version === 1);
-  check("base: 3 ejercicios MAESTRO en BORRADOR, sin colegio, con paqueteId", paq?.ejercicios.length === 3 && paq.ejercicios.every((e) => e.ambito === "MAESTRO" && e.estado === "BORRADOR" && e.institucionId === null));
-  check("base: procedimientos y tema del paquete, y 3 miembros de versión", (paq?.procedimientos.length ?? 0) >= 1 && paq?.temas.length === 1 && paq?.miembros.length === 3);
+  check("base: 4 ejercicios MAESTRO en BORRADOR, sin colegio, con paqueteId", paq?.ejercicios.length === 4 && paq.ejercicios.every((e) => e.ambito === "MAESTRO" && e.estado === "BORRADOR" && e.institucionId === null));
+  check("base: procedimientos y tema del paquete, y 4 miembros de versión", (paq?.procedimientos.length ?? 0) >= 1 && paq?.temas.length === 1 && paq?.miembros.length === 4);
+  const conLatex = paq?.ejercicios.find((e) => e.enunciado === LATEX);
+  check("T19: el ejercicio en LaTeX se guarda en LaTeX, con respuesta 15 y verificado por el motor",
+    conLatex?.respuestaCorrecta === "15" && conLatex?.informeValidacion?.verificado === true, conLatex ? { r: conLatex.respuestaCorrecta, v: conLatex.informeValidacion?.verificado } : "no está");
   const log = await prisma.logAuditoria.findFirst({ where: { accion: "INGESTA_IMPORTADA", entidadId: shaBueno } });
   check("auditoría: INGESTA_IMPORTADA con el hash, sin el contenido", Boolean(log) && !JSON.stringify(log.datosNuevos).includes("x + 5 = 12"));
 
   // 3. La tabla de la página muestra el intento; el mismo archivo otra vez es «Ya importado».
   await pagina.reload({ waitUntil: "networkidle" });
   const tabla = await pagina.getByTestId("paquetes-recientes").innerText();
-  check("«Últimos intentos» muestra el capítulo como v1 (vigente) con 3 ejercicios", /Ecuaciones lineales \(demostración\)[\s\S]*v1 \(vigente\)\s+3/.test(tabla), tabla.slice(0, 400));
+  check("«Últimos intentos» muestra el capítulo como v1 (vigente) con 4 ejercicios", /Ecuaciones lineales \(demostración\)[\s\S]*v1 \(vigente\)\s+4/.test(tabla), tabla.slice(0, 400));
   await pagina.getByTestId("archivo-paquete").setInputFiles(rutaBueno);
   await pagina.getByTestId("previsualizar-paquete").click();
   await pagina.getByTestId("resultado-previsualizacion").waitFor({ timeout: 180_000 });

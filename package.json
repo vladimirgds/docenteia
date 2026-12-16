@@ -42,6 +42,7 @@
     "qa:t17-gestor-eliminar-aula": "node --experimental-transform-types --no-warnings qa/t17-gestor-eliminar-aula.mjs",
     "qa:t17-modulos-retirados": "node --experimental-strip-types --no-warnings qa/t17-modulos-retirados.mjs",
     "qa:t18-limpiar-ejercicios": "node --no-warnings qa/t18-limpiar-ejercicios.mjs",
+    "qa:t19-latex-motor": "node --experimental-strip-types --no-warnings qa/t19-latex-motor.mjs",
     "qa:t18-importar-paquete-navegador": "node --experimental-strip-types --no-warnings qa/t18-importar-paquete-navegador.mjs",
     "qa:t11-1-concurrencia-pg": "node --experimental-transform-types --no-warnings qa/t11-1-concurrencia-pg.mjs",
     "qa:t11-1-admin-capacidad-nav": "node qa/t11-1-admin-capacidad-nav.mjs",

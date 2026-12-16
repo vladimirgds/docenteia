@@ -107,6 +107,10 @@ Orden recomendado en staging:
 
 ## 4. Limitación encontrada: LaTeX en los ejercicios
 
+> **Resuelta en T19** ([`T19_LATEX_MOTOR.md`](T19_LATEX_MOTOR.md)): el motor
+> lee ahora `\frac`, potencias y raíces, y el capítulo de demostración se
+> importa completo. Lo que sigue describe el problema original.
+
 El importador comprueba cada ejercicio con el validador de la app
 (`lib/docente/validador.ts`). Ese validador lee **notación plana**:
 
