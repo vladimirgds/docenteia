@@ -368,6 +368,13 @@ export interface DatosEjercicio {
   autorId: string;
 }
 
+/** Clave del índice `ejercicios_maestro_unico` (sólo ámbito MAESTRO; motor NULL no choca). */
+export interface ClaveEjercicioMaestro {
+  motor: Tema;
+  nivel: NivelAcademico;
+  enunciado: string;
+}
+
 /** Ejercicio importado que ya existe en la unidad (de cualquier versión). */
 export interface EjercicioExistente {
   id: string;
@@ -506,6 +513,16 @@ export interface OperacionesTransaccion {
    * esa misma unidad. Nunca devuelve contenido de la semilla ni de un colegio.
    */
   ejerciciosDeUnidad(nodoId: string, capituloId: string, competenciaId: string): Promise<EjercicioExistente[]>;
+  /**
+   * T20 · Sólo lectura. Ejercicios del catálogo maestro que ya ocupan alguna de
+   * estas claves de `ejercicios_maestro_unico (motor, nivel, enunciado)`, salvo
+   * los ids de `excluir` (los de la propia unidad). La previsualización lo usa
+   * para avisar del choque ANTES de importar; devuelve el título del tema.
+   */
+  ejerciciosMaestroConClave(
+    claves: ReadonlyArray<ClaveEjercicioMaestro>,
+    excluir: ReadonlyArray<string>,
+  ): Promise<Array<ClaveEjercicioMaestro & { tema: string | null }>>;
   /** Edita un ejercicio importado de la unidad; devuelve su `version` resultante. */
   actualizarEjercicio(ejercicioId: string, cambio: DatosActualizacionEjercicio): Promise<number>;
   /**

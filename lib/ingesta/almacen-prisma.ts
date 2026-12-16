@@ -16,7 +16,7 @@
  * título) filtran SIEMPRE por `institucionId: null` y por paquete o clave.
  */
 
-import type { EstadoContenido, Prisma } from "@prisma/client";
+import type { EstadoContenido, NivelAcademico, Prisma, Tema } from "@prisma/client";
 
 import {
   ErrorAlmacen,
@@ -90,6 +90,11 @@ type FilaExistente = Omit<EjercicioExistente, "paqueteId" | "parametros" | "paso
 /** Lo que el adaptador usa del cliente de Prisma (con el esquema del borrador). */
 export interface TransaccionPrismaImportacion {
   $executeRaw(consulta: TemplateStringsArray, ...valores: unknown[]): Promesa<number>;
+  /** T20: choques con `ejercicios_maestro_unico` (sólo lectura). */
+  $queryRaw(
+    consulta: TemplateStringsArray,
+    ...valores: unknown[]
+  ): Promesa<Array<{ id: string; motor: string; nivel: string; enunciado: string; tema: string | null }>>;
   paqueteCurricular: {
     findFirst(args: {
       where: { capituloId: string; competenciaId: string; vigente: true };
@@ -335,6 +340,22 @@ function operaciones(tx: TransaccionPrismaImportacion): OperacionesTransaccion {
         }),
       );
       return filas.map((f) => ({ ...f, paqueteId: f.paqueteId as string }));
+    },
+    async ejerciciosMaestroConClave(claves, excluir) {
+      if (claves.length === 0) return [];
+      // Mismo alcance que el índice: `ambito = 'MAESTRO'`, motor no nulo, sin
+      // mirar estado ni colegio. Se busca por enunciado y se afina aquí.
+      const enunciados = [...new Set(claves.map((k) => k.enunciado))];
+      const filas = await traducido(() =>
+        tx.$queryRaw`SELECT e."id" AS id, e."motor"::text AS motor, e."nivel"::text AS nivel, e."enunciado" AS enunciado, n."titulo" AS tema
+          FROM "ejercicios" e LEFT JOIN "nodos_conocimiento" n ON n."id" = e."nodoId"
+          WHERE e."ambito" = 'MAESTRO' AND e."motor" IS NOT NULL AND e."enunciado" = ANY(${enunciados}::text[])`,
+      );
+      const buscadas = new Set(claves.map((k) => `${k.motor}|${k.nivel}|${k.enunciado}`));
+      const fuera = new Set(excluir);
+      return filas
+        .filter((f) => !fuera.has(f.id) && buscadas.has(`${f.motor}|${f.nivel}|${f.enunciado}`))
+        .map((f) => ({ motor: f.motor as Tema, nivel: f.nivel as NivelAcademico, enunciado: f.enunciado, tema: f.tema }));
     },
     async actualizarEjercicio(ejercicioId, cambio: DatosActualizacionEjercicio) {
       const { ruta: _ruta, parametros, pasos, informeValidacion, metadatos, ...resto } = cambio.datos;

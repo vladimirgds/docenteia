@@ -98,6 +98,9 @@ const CATALOGO = {
     { id: "SINT-CAP-08", competencia_ids: ["COMP_SINT_ALG"], grado: "1.º Grado", rama: "Álgebra" },
     // S2: unidad propia para la corrección de una unidad publicada.
     { id: "SINT-CAP-09", competencia_ids: ["COMP_SINT_ALG"], grado: "1.º Grado", rama: "Álgebra" },
+    // T20: dos capítulos con los mismos ejercicios (choque en la vista previa).
+    { id: "SINT-CAP-31", competencia_ids: ["COMP_SINT_NUM"], grado: "1.º Grado", rama: "Álgebra" },
+    { id: "SINT-CAP-32", competencia_ids: ["COMP_SINT_NUM"], grado: "1.º Grado", rama: "Álgebra" },
   ],
 };
 const PISTAS = ["Observa qué operación acompaña a la incógnita.", "Aplica la operación inversa en ambos lados.", "Comprueba el resultado en la ecuación original."];
@@ -590,6 +593,26 @@ try {
     const rd = await manejarImportacion(req({ [CABECERA_CONFIRMACION]: jp.previsualizacion?.sha256 }), deps);
     check("T7: reimportar → 200 duplicado, PostgreSQL sin cambios", rd.status === 200 && igual(await cuenta(), c1));
     check("T7: auditoría con sólo metadatos (4 eventos: 2 previsualizaciones, importación, duplicado; el 428 no se audita)", auditoria.length === 4 && auditoria.every((e) => !JSON.stringify(e).includes("x + 8")));
+  }
+
+  // T20: la vista previa detecta el choque con `ejercicios_maestro_unico` (SQL real).
+  {
+    const { previsualizarPaqueteCurricular } = await import("../lib/ingesta/importador.ts");
+    const almacen = crearAlmacenPrisma(prisma);
+    const pv = (p) => previsualizarPaqueteCurricular(texto(p), { usuarioId: "usuario-superadmin-1", rol: "SUPERADMIN", institucionId: null }, { validar: validadorFalso(), almacen });
+    const opc = { competencia: 1, ej: ["x + 23 = 30", "7"], plantilla: ["x - {a} = {b}", "{a} + {b}"] };
+    const r = await importar(paquete({ ...opc, capitulo: "SINT-CAP-31", tema: "Tema T20 de origen" }));
+    check("T20: importar el capítulo de origen (con motor)", r.estado === "importado", ver(r));
+    const c0 = await cuenta();
+    const otro = await pv(paquete({ ...opc, capitulo: "SINT-CAP-32", tema: "Tema T20 que choca" }));
+    check("T20: vista previa de OTRO capítulo con los mismos ejercicios → rechazado, colision_ejercicio_maestro", otro.estado === "rechazado" && otro.codigo === "colision_ejercicio_maestro", ver(otro));
+    check("T20: …un error por ejercicio (2), con ruta y el tema que ya lo tiene", otro.errores.length === 2
+      && otro.errores.every((h) => /^\$\.ejercicios\[[01]\]$/.test(h.ruta) && h.mensaje.includes("«Tema T20 de origen»")), JSON.stringify(otro.errores));
+    check("T20: …y no escribe nada", igual(await cuenta(), c0));
+    const mismo = await pv(paquete({ ...opc, capitulo: "SINT-CAP-31", tema: "Tema T20 corregido" }));
+    check("T20: corrección del MISMO capítulo → no es choque", mismo.estado === "importable" && mismo.errores.length === 0, ver(mismo));
+    const r2 = await importar(paquete({ ...opc, capitulo: "SINT-CAP-32", tema: "Tema T20 que choca" }));
+    check("T20: la importación sigue protegida por el índice (colision_ejercicio_maestro)", r2.estado === "fallido" && r2.codigo === "colision_ejercicio_maestro", ver(r2));
   }
 
   // Rol SIN ser dueño ni BYPASSRLS: el importador no puede escribir
