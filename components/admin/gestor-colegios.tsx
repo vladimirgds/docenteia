@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EditorMarca } from "@/components/colegio/editor-marca";
+import { avisoLicencia, diaDeFecha, estadoLicencia, fechaLegible } from "@/lib/instituciones/licencia";
 import { LogoColegio } from "@/components/logo-colegio";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,7 +32,7 @@ interface ColegioVista {
   _count: { usuarios: number; aulas: number };
   /** T11: alumnos distintos matriculados y `max_alumnos` (null = sin límite). */
   capacidad?: { alumnos: number; maximo: number | null; disponibles: number | null };
-  /** Se guarda pero todavía no se aplica (T11). */
+  /** Licencia (T11; se aplica desde T22, ver lib/instituciones/licencia.ts). */
   fechaExpiracion?: string | null;
 }
 
@@ -156,6 +157,62 @@ function EditorCapacidad({ colegio, alGuardar }: { colegio: ColegioVista; alGuar
         <Button size="sm" onClick={() => void guardar()} disabled={guardando} data-testid="guardar-capacidad">
           {guardando ? "Guardando…" : "Guardar plazas"}
         </Button>
+        <Button size="sm" variant="ghost" onClick={() => setAbierto(false)} disabled={guardando}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Fecha de vencimiento de la licencia (T22; política en
+ * lib/instituciones/licencia.ts). Vacía = sin vencimiento.
+ */
+function EditorLicencia({ colegio, alGuardar }: { colegio: ColegioVista; alGuardar: (aviso: { tono: "ok" | "mal"; texto: string }) => Promise<void> }) {
+  const actual = diaDeFecha(colegio.fechaExpiracion ?? null);
+  const [abierto, setAbierto] = useState(false);
+  const [valor, setValor] = useState(actual ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  const guardar = async (fecha: string | null) => {
+    setGuardando(true);
+    const r = await pedir(`/api/admin/instituciones/${colegio.id}/licencia`, { metodo: "PUT", cuerpo: { fechaExpiracion: fecha } });
+    setGuardando(false);
+    if (!r.ok) return setError(r.error);
+    setAbierto(false);
+    await alGuardar({ tono: "ok", texto: fecha ? `Licencia de ${colegio.nombre}: vence el ${fechaLegible(fecha)}.` : `${colegio.nombre} queda sin fecha de vencimiento.` });
+  };
+
+  if (!abierto) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => { setValor(actual ?? ""); setError(null); setAbierto(true); }} data-testid="editar-licencia">
+        Licencia
+      </Button>
+    );
+  }
+  return (
+    <div className="w-full space-y-2 rounded-md border p-3" data-testid="editor-licencia">
+      <p className="text-sm font-medium">Licencia · {colegio.nombre}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={`licencia-${colegio.id}`}>Vence el (último día válido)</Label>
+        <Input id={`licencia-${colegio.id}`} type="date" className="w-44" value={valor} onChange={(e) => setValor(e.target.value)} data-testid="fecha-licencia" />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        30 días antes se avisa al director, al gestor y a los docentes. Desde el día siguiente al vencimiento no se admiten alumnos ni
+        matrículas nuevas, y 15 días después los usuarios del colegio no pueden entrar. No se borra nada: al ampliar la fecha todo vuelve a funcionar.
+      </p>
+      {error && <p className="text-xs font-medium text-destructive" role="alert">{error}</p>}
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => void guardar(valor || null)} disabled={guardando || !valor} data-testid="guardar-licencia">
+          {guardando ? "Guardando…" : "Guardar fecha"}
+        </Button>
+        {actual && (
+          <Button size="sm" variant="outline" onClick={() => void guardar(null)} disabled={guardando}>
+            Sin vencimiento
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={() => setAbierto(false)} disabled={guardando}>
           Cancelar
         </Button>
@@ -584,13 +641,25 @@ export function GestorColegios({ abrirAlta = false, colegioActivoId = null }: { 
                       </p>
                     )}
                     {c.fechaExpiracion && (
-                      <p className="text-xs text-muted-foreground" data-testid="expiracion-colegio">
-                        Licencia: vence el {new Date(c.fechaExpiracion).toLocaleDateString("es-PE", { timeZone: "UTC" })} (registrada; todavía no se aplica)
+                      <p
+                        className={cn("text-xs", ["vencida", "bloqueada"].includes(estadoLicencia(c.fechaExpiracion).estado) ? "font-medium text-destructive" : "text-muted-foreground")}
+                        data-testid="expiracion-colegio"
+                      >
+                        {avisoLicencia(estadoLicencia(c.fechaExpiracion), c.nombre)?.texto ??
+                          `Licencia: vence el ${fechaLegible(diaDeFecha(c.fechaExpiracion)!)}.`}
                       </p>
                     )}
                   </div>
                   <EditorCapacidad
                     key={`${c.id}-${c.capacidad?.maximo ?? "x"}`}
+                    colegio={c}
+                    alGuardar={async (a) => {
+                      setAviso(a);
+                      await cargar();
+                    }}
+                  />
+                  <EditorLicencia
+                    key={`lic-${c.id}-${c.fechaExpiracion ?? "x"}`}
                     colegio={c}
                     alGuardar={async (a) => {
                       setAviso(a);

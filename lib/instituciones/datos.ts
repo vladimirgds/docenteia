@@ -17,6 +17,7 @@ export const SELECCION_INSTITUCION = {
   colorPrimario: true,
   colorSecundario: true,
   colorSuperficieSuave: true,
+  fechaExpiracion: true,
 } as const;
 
 export interface InstitucionVisible {
@@ -34,6 +35,8 @@ export interface InstitucionVisible {
   colorPrimario: string | null;
   colorSecundario: string | null;
   colorSuperficieSuave: string | null;
+  /** Licencia (T11/T22): último día válido; null = sin vencimiento. */
+  fechaExpiracion: Date | null;
 }
 
 /**

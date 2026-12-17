@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MENSAJE_LOGIN_BLOQUEADO } from "@/lib/instituciones/licencia";
 
 export function FormularioLogin() {
   const router = useRouter();
@@ -30,6 +31,12 @@ export function FormularioLogin() {
       redirect: false,
     });
 
+    // T22: la licencia del colegio venció (la contraseña SÍ era correcta).
+    if (resultado?.code === "licencia_vencida") {
+      setError(MENSAJE_LOGIN_BLOQUEADO);
+      setEnviando(false);
+      return;
+    }
     if (!resultado || resultado.error) {
       // Mensaje deliberadamente genérico: no se distingue "no existe ese
       // correo" de "la contraseña no es correcta", para no confirmar qué

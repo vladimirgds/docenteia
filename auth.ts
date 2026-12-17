@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -7,12 +7,43 @@ import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
 import { explicarFalloDeBaseDeDatos } from "@/lib/errores-bd";
 import { esDni } from "@/lib/usuarios/dni";
+import { estadoLicencia } from "@/lib/instituciones/licencia";
 import {
   bloqueoDeLogin,
   ipDeLaPeticion,
   registrarExitoDeLogin,
   registrarFalloDeLogin,
 } from "@/lib/seguridad/limite-tasa";
+
+/**
+ * T22: la licencia del colegio venció y pasó el periodo de gracia (ver
+ * lib/instituciones/licencia.ts). Sólo se lanza DESPUÉS de comprobar la
+ * contraseña, así que no revela nada a quien no conoce la cuenta.
+ */
+class LicenciaBloqueada extends CredentialsSignin {
+  code = "licencia_vencida";
+}
+
+/**
+ * ¿Le corta el acceso la licencia de su colegio? Al personal, la de SU colegio;
+ * a un alumno, sólo si TODOS los colegios en que está matriculado la tienen
+ * bloqueada. El SUPERADMIN nunca.
+ */
+async function licenciaBloqueaA(usuario: { id: string; rol: string; institucionId: string | null }): Promise<boolean> {
+  if (usuario.rol === "SUPERADMIN") return false;
+  const fechas =
+    usuario.rol === "ESTUDIANTE"
+      ? (
+          await prisma.institucion.findMany({
+            where: { aulas: { some: { matriculas: { some: { estudianteId: usuario.id } } } } },
+            select: { fechaExpiracion: true },
+          })
+        ).map((c) => c.fechaExpiracion)
+      : usuario.institucionId
+        ? [(await prisma.institucion.findUnique({ where: { id: usuario.institucionId }, select: { fechaExpiracion: true } }))?.fechaExpiracion ?? null]
+        : [];
+  return fechas.length > 0 && fechas.every((f) => estadoLicencia(f).estado === "bloqueada");
+}
 
 /** 5 fallos seguidos bloquean la IP 15 minutos (corrección HITO 4). */
 const MAXIMO_FALLOS_LOGIN = 5;
@@ -96,6 +127,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
         registrarExitoDeLogin(clave);
+        if (await licenciaBloqueaA(usuario)) throw new LicenciaBloqueada();
 
         return {
           id: usuario.id,
