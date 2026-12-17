@@ -43,6 +43,7 @@
     "qa:t17-modulos-retirados": "node --experimental-strip-types --no-warnings qa/t17-modulos-retirados.mjs",
     "qa:t18-limpiar-ejercicios": "node --no-warnings qa/t18-limpiar-ejercicios.mjs",
     "qa:t22-marca": "node --experimental-strip-types --no-warnings qa/t22-marca.mjs",
+    "qa:t22-unidades": "node --experimental-strip-types --no-warnings qa/t22-unidades.mjs",
     "qa:t22-dni": "node --experimental-strip-types --no-warnings qa/t22-dni.mjs",
     "qa:t21-colegio-activo-navegador": "node --experimental-strip-types --no-warnings qa/t21-colegio-activo-navegador.mjs",
     "qa:t19-latex-motor": "node --experimental-strip-types --no-warnings qa/t19-latex-motor.mjs",

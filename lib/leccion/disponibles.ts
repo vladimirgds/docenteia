@@ -3,6 +3,7 @@ import type { Prisma, Tema } from "@prisma/client";
 import { prisma } from "../prisma.ts";
 import { cubreAlAlumno, type CursoDelAlumno } from "../curriculo/etapas.ts";
 import { TEMAS_LECCION, type TemaLeccion } from "./temas.ts";
+import { temasDesactivadosParaAlumno } from "../colegio/unidades.ts";
 
 /**
  * QUÉ TEMAS PUEDE VER ESTE ALUMNO EN LA LECCIÓN.
@@ -75,7 +76,10 @@ export async function temasDisponiblesPara(alumno: CursoDelAlumno, estudianteId?
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: { id: true, titulo: true, descripcion: true, motor: true, etapa: true, cursoMin: true, padreId: true },
     });
-    const suyos = publicados.filter((n) => cubreAlAlumno({ etapa: n.etapa, cursoMin: n.cursoMin }, alumno));
+    // Bloque D (T22): lo que el director de su colegio desactivó (con sus
+    // subtemas) no se le ofrece.
+    const desactivados = estudianteId ? await temasDesactivadosParaAlumno(estudianteId) : new Set<string>();
+    const suyos = publicados.filter((n) => !desactivados.has(n.id) && cubreAlAlumno({ etapa: n.etapa, cursoMin: n.cursoMin }, alumno));
 
     // Con motor: una tarjeta por motor, con el nombre del primer tema RAÍZ que
     // lo usa (si sólo lo usa un subtema, el del subtema).

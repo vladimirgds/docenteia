@@ -5,10 +5,12 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { Cabecera } from "@/components/cabecera";
 import { EditorMarca } from "@/components/colegio/editor-marca";
+import { UnidadesColegio } from "@/components/colegio/unidades-colegio";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 import { prisma } from "@/lib/prisma";
+import { unidadesDelColegio } from "@/lib/colegio/unidades-servidor";
 
 export const metadata: Metadata = { title: "Configurar colegio" };
 export const dynamic = "force-dynamic";
@@ -32,6 +34,7 @@ export default async function PaginaConfigurarColegio() {
     select: { id: true, nombre: true, logoUrl: true, colorPrimario: true, colorSecundario: true, colorSuperficieSuave: true },
   });
   if (!colegio) redirect("/director");
+  const unidades = await unidadesDelColegio(colegio.id);
 
   return (
     <div className="min-h-screen">
@@ -46,6 +49,19 @@ export default async function PaginaConfigurarColegio() {
             <Link href="/director">Volver al panel</Link>
           </Button>
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Unidades del colegio</CardTitle>
+            <CardDescription>
+              Activa o desactiva los temas según el sílabo del colegio. Un tema desactivado (con sus subtemas) deja de ofrecerse a los alumnos
+              del colegio; no se borra nada: el progreso, las tareas ya asignadas y el historial se conservan, y se puede volver a activar.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <UnidadesColegio inicial={unidades} />
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

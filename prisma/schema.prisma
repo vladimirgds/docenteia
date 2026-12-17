@@ -282,6 +282,9 @@ model Usuario {
   // alumno puede estar matriculado en aulas de colegios distintos (clases
   // particulares, refuerzo). SetNull: si el colegio se borra, el docente no
   // desaparece con él, sólo queda sin institución asignada.
+  // Bloque D (T22): quién activó o desactivó por última vez un tema de un colegio.
+  activacionesDeTemas InstitucionTema[]
+
   institucionId String?
   institucion   Institucion? @relation(fields: [institucionId], references: [id], onDelete: SetNull)
 
@@ -373,8 +376,10 @@ model Institucion {
   colorSecundario      String? @map("color_secundario")
   colorSuperficieSuave String? @map("color_superficie_suave")
 
-  usuarios Usuario[]
-  aulas    Aula[]
+  usuarios        Usuario[]
+  aulas           Aula[]
+  /// Bloque D (T22): temas desactivados (o reactivados) por el director.
+  temasActivacion InstitucionTema[]
 
   // Aislamiento curricular (cierre HITO 4, observación del cliente): el
   // currículo propio de ESTE colegio —ver el comentario de `institucionId`
@@ -920,8 +925,10 @@ model NodoConocimiento {
   /// nace en la institución de quien lo crea (`institucionParaCrear`), sin
   /// importar la de su padre: colgar un subtema propio de un tema base
   /// compartido no vuelve propio al padre, ni comparte el subtema.
-  institucionId String?
-  institucion   Institucion? @relation(fields: [institucionId], references: [id], onDelete: SetNull)
+  institucionId       String?
+  institucion         Institucion?      @relation(fields: [institucionId], references: [id], onDelete: SetNull)
+  /// Bloque D (T22): colegios que lo activaron o desactivaron.
+  activacionesColegio InstitucionTema[]
 
   estado                EstadoContenido  @default(BORRADOR)
   /// ARCHIVADO (observación del cliente): cuándo se archivó y en qué estado
@@ -1107,6 +1114,7 @@ model Ejercicio {
   /// Ojo: PostgreSQL considera distintos dos NULL, así que ni el catálogo
   /// maestro alcanza a los ejercicios sin motor. Para ésos, el duplicado se
   /// comprueba en la API contra el nodo del currículo, que es su contexto real.
+
   @@index([ambito, autorId])
   @@index([motor, nivel, validado])
   @@index([nodoId, estado])
@@ -1152,18 +1160,18 @@ model Procedimiento {
   respuestaEjemplo String?
 
   /// [{ explica, escribe, tipo, regla?, terminos?: [{ texto, explica }] }]
-  pasos     Json     @default("[]")
+  pasos      Json     @default("[]")
   /// IMÁGENES DE APOYO (observación del cliente): hasta 2 URLs (PNG, JPG o
   /// WebP de hasta 2 MB) que se muestran junto a la pizarra 3D. Ver
   /// `lib/imagenes/almacen.ts`.
-  imagenes  String[] @default([])
+  imagenes   String[] @default([])
   /// GRÁFICO VECTORIAL (T16): igual que `Ejercicio.graficoSvg`; también para
   /// los métodos (`tipo = METODO`).
-  graficoSvg String? @map("grafico_svg")
+  graficoSvg String?  @map("grafico_svg")
   /// Preguntas de comprensión: [{ enunciado, respuesta?, pistas[] }]
-  preguntas Json     @default("[]")
+  preguntas  Json     @default("[]")
   /// Pistas generales del procedimiento, de la más suave a la más concreta.
-  pistas    String[] @default([])
+  pistas     String[] @default([])
 
   origen OrigenContenido @default(DOCENTE)
   ambito AmbitoContenido @default(DOCENTE)
@@ -1928,4 +1936,24 @@ model PaqueteEjercicio {
   @@unique([paqueteId, ejercicioId], map: "paquete_curricular_ejercicios_ejercicio_unico")
   @@index([ejercicioId])
   @@map("paquete_curricular_ejercicios")
+}
+
+/// Bloque D (T22; IC §C): el director activa o desactiva unidades para su
+/// colegio según su sílabo. SIN FILA = ACTIVO. Desactivar no borra progreso,
+/// tareas ni historial: el tema sólo deja de ofrecerse a los alumnos del
+/// colegio (lib/colegio/unidades.ts). Desactivar un tema oculta también sus
+/// subtemas.
+model InstitucionTema {
+  institucionId    String
+  institucion      Institucion      @relation(fields: [institucionId], references: [id], onDelete: Cascade)
+  nodoId           String
+  nodo             NodoConocimiento @relation(fields: [nodoId], references: [id], onDelete: Cascade)
+  activo           Boolean
+  actualizadoPorId String?
+  actualizadoPor   Usuario?         @relation(fields: [actualizadoPorId], references: [id])
+  actualizadoEn    DateTime         @default(now()) @updatedAt
+
+  @@id([institucionId, nodoId])
+  @@index([nodoId])
+  @@map("institucion_temas")
 }
