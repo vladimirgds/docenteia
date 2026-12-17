@@ -1,7 +1,13 @@
 # T16 · Propuesta de cambios de esquema para aprobación
 
-**Estado:** propuesta. **Nada de esto está aplicado** en staging ni en
-producción, y **ningún archivo está en `prisma/migrations`**: `vercel-build`
+> **Actualización 17-12-2026 (T22):** el cliente pidió cerrar los pendientes.
+> B, C, D y E están ya en `prisma/migrations` (`20261218100000` a
+> `20261218130000`), con el SQL de esta propuesta sin cambios, y se aplicarán
+> cuando se fusione la rama. Se tomaron las decisiones propuestas (B-1, B-2,
+> E-1, E-2). Detalle y pruebas: [`T22_PENDIENTES_CERRADOS.md`](T22_PENDIENTES_CERRADOS.md).
+
+**Estado original:** propuesta. **Nada de esto estaba aplicado** en staging ni en
+producción, y **ningún archivo estaba en `prisma/migrations`**: `vercel-build`
 ejecuta `prisma migrate deploy`, así que cualquier carpeta de ahí se aplicaría
 sola en el siguiente despliegue. Cada bloque entra en el repositorio sólo
 cuando se apruebe, como una migración propia.
