@@ -37,7 +37,7 @@ export default async function PanelAdmin() {
       prisma.usuario.count({ where: { AND: [deUsuarios, { rol: { in: ["DIRECTOR", "GESTOR"] } }] } }),
       prisma.aula.count({ where: colegio ? { institucionId: colegio.id } : {} }),
       prisma.preguntaDiagnostico.count({ where: { activa: true } }),
-      prisma.nodoConocimiento.count(),
+      prisma.nodoConocimiento.count({ where: { origenMaestroId: null } }),
       prisma.ejercicio.count(),
       prisma.intentoDiagnostico.count({
         where: { completado: true, ...(colegio ? { perfil: perfilesDelColegio(colegio.id) } : {}) },

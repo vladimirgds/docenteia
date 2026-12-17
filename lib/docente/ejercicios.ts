@@ -42,6 +42,10 @@ export const SELECCION_EJERCICIO = {
     select: { id: true, titulo: true, clave: true, motor: true, etapa: true, cursoMin: true },
   },
   autor: { select: { id: true, nombre: true } },
+  // Copy-on-Write (bloque E, T22): si es la versión de un colegio, su original
+  // (para el aviso «hay una versión nueva del original»).
+  origenMaestroId: true,
+  origenMaestro: { select: { id: true, actualizadoEn: true } },
 } satisfies Prisma.EjercicioSelect;
 
 /**

@@ -40,6 +40,8 @@ export default async function PaginaTemasAdmin() {
       include: { _count: { select: { temas: true } } },
     }),
     prisma.nodoConocimiento.findMany({
+      // Bloque E (T22): el guion adaptado por un colegio no es un tema más.
+      where: { origenMaestroId: null },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: SELECCION_TEMA,
       take: 500,

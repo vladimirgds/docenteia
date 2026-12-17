@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { VersionColegio } from "@/components/docente/version-colegio";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -82,6 +83,8 @@ export interface TemaVista {
   hijos: number;
   /** Ronda 6: actividad de alumnos y tareas. Sin ella se puede eliminar; con ella, sólo archivar. */
   uso: UsoContenido;
+  /** Bloque E (T22): el guion de este tema del catálogo adaptado por tu colegio. */
+  guionColegio?: { clonId: string; originalActualizado: boolean } | null;
 }
 
 interface Props {
@@ -450,6 +453,7 @@ export function GestorCurriculo({ materias, temas, puedeEditar }: Props) {
                           {nodo.titulo}
                         </div>
                         <div className="text-xs text-muted-foreground">{nodo.clave}</div>
+                        {nodo.guionColegio && <VersionColegio tipo="tema" id={nodo.id} originalActualizado={nodo.guionColegio.originalActualizado} />}
                         {nodo.etiquetas.length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">
                             {nodo.etiquetas.map((e) => (

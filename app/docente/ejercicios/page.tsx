@@ -9,6 +9,7 @@ import {
   type ParametroFormulario,
   type TemaOpcion,
 } from "@/components/docente/gestor-ejercicios";
+import { maestraActualizada } from "@/lib/docente/copia-escritura-donde";
 import { prisma } from "@/lib/prisma";
 import { clausulaInstitucional } from "@/lib/docente/api";
 import { autorizacionDeSesion, dondeEjerciciosVisibles } from "@/lib/docente/bancos";
@@ -37,7 +38,7 @@ export default async function PaginaEjercicios() {
 
   const [temas, ejercicios] = await Promise.all([
     prisma.nodoConocimiento.findMany({
-      where: { estado: { not: "ARCHIVADO" }, ...(clausulaTemas ? { OR: clausulaTemas } : {}) },
+      where: { estado: { not: "ARCHIVADO" }, origenMaestroId: null, ...(clausulaTemas ? { OR: clausulaTemas } : {}) },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: {
         id: true,
@@ -93,6 +94,9 @@ export default async function PaginaEjercicios() {
     institucionId: e.institucionId,
     ambito: e.ambito,
     revisadoEn: e.revisadoEn ? e.revisadoEn.toISOString() : null,
+    // Bloque E (T22): la versión de un colegio y si su original cambió después.
+    origenMaestroId: e.origenMaestroId,
+    originalActualizado: e.origenMaestroId ? maestraActualizada({ creadoEn: e.creadoEn }, e.origenMaestro) : false,
   }));
 
   return (

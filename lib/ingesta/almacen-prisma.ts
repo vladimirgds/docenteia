@@ -343,13 +343,15 @@ function operaciones(tx: TransaccionPrismaImportacion): OperacionesTransaccion {
     },
     async ejerciciosMaestroConClave(claves, excluir) {
       if (claves.length === 0) return [];
-      // Mismo alcance que el índice: `ambito = 'MAESTRO'`, motor no nulo, sin
-      // mirar estado ni colegio. Se busca por enunciado y se afina aquí.
+      // Mismo alcance que el índice (`ejercicios_maestro_unico_sin_clones`
+      // desde el bloque E, T22): `ambito = 'MAESTRO'`, motor no nulo y sin las
+      // versiones de un colegio (clones), sin mirar estado ni colegio. Se busca
+      // por enunciado y se afina aquí.
       const enunciados = [...new Set(claves.map((k) => k.enunciado))];
       const filas = await traducido(() =>
         tx.$queryRaw`SELECT e."id" AS id, e."motor"::text AS motor, e."nivel"::text AS nivel, e."enunciado" AS enunciado, n."titulo" AS tema
           FROM "ejercicios" e LEFT JOIN "nodos_conocimiento" n ON n."id" = e."nodoId"
-          WHERE e."ambito" = 'MAESTRO' AND e."motor" IS NOT NULL AND e."enunciado" = ANY(${enunciados}::text[])`,
+          WHERE e."ambito" = 'MAESTRO' AND e."motor" IS NOT NULL AND e."origen_maestro_id" IS NULL AND e."enunciado" = ANY(${enunciados}::text[])`,
       );
       const buscadas = new Set(claves.map((k) => `${k.motor}|${k.nivel}|${k.enunciado}`));
       const fuera = new Set(excluir);

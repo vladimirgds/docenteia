@@ -4,6 +4,7 @@ import { prisma } from "../prisma.ts";
 import { cubreAlAlumno, type CursoDelAlumno } from "../curriculo/etapas.ts";
 import { TEMAS_LECCION, type TemaLeccion } from "./temas.ts";
 import { temasDesactivadosParaAlumno } from "../colegio/unidades.ts";
+import { colegiosDelAlumno, superponerGuiones } from "../docente/copia-escritura.ts";
 
 /**
  * QUÉ TEMAS PUEDE VER ESTE ALUMNO EN LA LECCIÓN.
@@ -72,14 +73,18 @@ function delAlumno(estudianteId: string | undefined): Prisma.NodoConocimientoWhe
 export async function temasDisponiblesPara(alumno: CursoDelAlumno, estudianteId?: string): Promise<TemasDisponibles> {
   try {
     const publicados = await prisma.nodoConocimiento.findMany({
-      where: { estado: "PUBLICADO", ...delAlumno(estudianteId) },
+      // Bloque E (T22): el guion adaptado por un colegio no es un tema más;
+      // se superpone al original más abajo.
+      where: { estado: "PUBLICADO", origenMaestroId: null, ...delAlumno(estudianteId) },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: { id: true, titulo: true, descripcion: true, motor: true, etapa: true, cursoMin: true, padreId: true },
     });
     // Bloque D (T22): lo que el director de su colegio desactivó (con sus
     // subtemas) no se le ofrece.
     const desactivados = estudianteId ? await temasDesactivadosParaAlumno(estudianteId) : new Set<string>();
-    const suyos = publicados.filter((n) => !desactivados.has(n.id) && cubreAlAlumno({ etapa: n.etapa, cursoMin: n.cursoMin }, alumno));
+    const filtrados = publicados.filter((n) => !desactivados.has(n.id) && cubreAlAlumno({ etapa: n.etapa, cursoMin: n.cursoMin }, alumno));
+    // Bloque E (T22): el guion (título y descripción) que adaptó su colegio.
+    const suyos = estudianteId ? await superponerGuiones(filtrados, await colegiosDelAlumno(estudianteId)) : filtrados;
 
     // Con motor: una tarjeta por motor, con el nombre del primer tema RAÍZ que
     // lo usa (si sólo lo usa un subtema, el del subtema).

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 
+import { superponerGuiones } from "@/lib/docente/copia-escritura";
 import { prisma } from "@/lib/prisma";
 import {
   clausulaInstitucional,
@@ -81,13 +82,16 @@ export async function GET(req: Request) {
 
   try {
     const temas = await prisma.nodoConocimiento.findMany({
-      where,
+      // Bloque E (T22): el guion adaptado por un colegio no es un tema más.
+      where: { ...where, origenMaestroId: null },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       // El recuento de ejercicios sigue la regla de visibilidad de quien pregunta.
       select: seleccionTema(permiso.quien),
       take: 500,
     });
-    return NextResponse.json({ temas });
+    // …y se superpone al original para quien es de ese colegio.
+    const colegio = permiso.quien.rol === "SUPERADMIN" ? null : permiso.quien.institucionId;
+    return NextResponse.json({ temas: await superponerGuiones(temas, colegio ? [colegio] : []) });
   } catch (e) {
     return fallo(e, "docente/temas:listar");
   }

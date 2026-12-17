@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 import type { Autorizacion } from "./api";
 import type { InformeVerificacion } from "./verificar-pasos";
+import { SIN_CLONES_RESTAURADOS, sinMaestrasClonadasParaAlumno, sinMaestrasClonadasPor } from "./copia-escritura-donde";
 
 /**
  * Lo que comparten las rutas de /api/docente/procedimientos: qué se devuelve de
@@ -36,6 +37,9 @@ export const SELECCION_PROCEDIMIENTO = {
   actualizadoEn: true,
   nodo: { select: { id: true, titulo: true, clave: true, motor: true } },
   autor: { select: { id: true, nombre: true } },
+  // Copy-on-Write (bloque E, T22): ver SELECCION_EJERCICIO.
+  origenMaestroId: true,
+  origenMaestro: { select: { id: true, actualizadoEn: true } },
 } satisfies Prisma.ProcedimientoSelect;
 
 /** De un informe de verificación a lo que se guarda en la fila. */
@@ -59,7 +63,11 @@ export function dondeProcedimientosVisibles(quien: Autorizacion): Prisma.Procedi
     OR: [
       {
         ambito: "MAESTRO",
-        OR: [{ institucionId: null }, { institucionId: quien.institucionId }],
+        // Copy-on-Write (bloque E): ver `dondeEjerciciosVisibles`.
+        OR: [
+          { institucionId: null, ...sinMaestrasClonadasPor(quien.institucionId) },
+          { institucionId: quien.institucionId, ...SIN_CLONES_RESTAURADOS },
+        ],
       },
       { ambito: "DOCENTE", autorId: quien.usuarioId },
     ],
@@ -82,8 +90,9 @@ export function dondeProcedimientosDelAlumno(estudianteId: string): Prisma.Proce
       {
         ambito: "MAESTRO",
         OR: [
-          { institucionId: null },
-          { institucion: { aulas: { some: { matriculas: { some: { estudianteId } } } } } },
+          // Copy-on-Write (bloque E): si su colegio tiene su versión, ésa.
+          { institucionId: null, ...sinMaestrasClonadasParaAlumno(estudianteId) },
+          { institucion: { aulas: { some: { matriculas: { some: { estudianteId } } } } }, ...SIN_CLONES_RESTAURADOS },
         ],
       },
       {

@@ -12,6 +12,7 @@ import {
 } from "@/lib/docente/api";
 import { dondeEjerciciosVisibles, seleccionTema } from "@/lib/docente/bancos";
 import { editaPublicado, esTemaImportado, importadoPublicado } from "@/lib/docente/importado";
+import { CAMPOS_GUION, clonaPara, guardarGuion, superponerGuiones } from "@/lib/docente/copia-escritura";
 import { puedeSerPadre, temaActualizacionSchema, type Estado, type Motor } from "@/lib/docente/curriculo";
 import { normalizarEtiquetas, reglasParaGuardar } from "@/lib/docente/temas";
 import { normalizarLatex } from "@/lib/matematicas";
@@ -95,6 +96,50 @@ export async function PATCH(req: Request, { params }: Contexto) {
     if (!actual) return noEncontrado("El tema");
     // Aislamiento curricular (cierre HITO 4): 404, no 403 —igual que en
     // materias—.
+    // COPY-ON-WRITE (bloque E, T22; IC §C «si un docente edita un guion»): en
+    // un tema del catálogo BASE, un docente adapta SU guion —título,
+    // descripción, objetivos y etiquetas— para su colegio. El original no
+    // cambia para nadie más; los ids no cambian (subtemas, ejercicios y
+    // progreso siguen colgando de él). Ver lib/docente/copia-escritura.ts.
+    const colegioClon = clonaPara(permiso.quien, actual);
+    if (colegioClon) {
+      const maestra = await prisma.nodoConocimiento.findUnique({ where: { id } });
+      if (!maestra || maestra.estado === "ARCHIVADO") return noEncontrado("El tema");
+      // El formulario manda todos los campos: sólo se rechaza lo que de verdad
+      // CAMBIA fuera del guion. Las reglas del tema no se adaptan por colegio
+      // (decisión E-2: sólo guion, ejemplos y ejercicios) y se ignoran aquí.
+      const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const otros = Object.entries(datos).filter(
+        ([k, v]) =>
+          v !== undefined &&
+          k !== "reglas" &&
+          !(CAMPOS_GUION as readonly string[]).includes(k) &&
+          !igual(v, (maestra as Record<string, unknown>)[k]),
+      );
+      if (otros.length > 0) {
+        return conflicto(
+          `De un tema del catálogo de la plataforma sólo puedes adaptar, para tu colegio, el título, la descripción, los objetivos y las etiquetas (no: ${otros.map(([k]) => k).join(", ")}).`,
+        );
+      }
+      const guion = {
+        ...(datos.titulo !== undefined ? { titulo: datos.titulo } : {}),
+        ...(datos.descripcion !== undefined ? { descripcion: datos.descripcion ?? null } : {}),
+        ...(datos.objetivos !== undefined ? { objetivos: datos.objetivos } : {}),
+        ...(datos.etiquetas !== undefined ? { etiquetas: normalizarEtiquetas(datos.etiquetas) } : {}),
+      };
+      // Sin un cambio real respecto a lo que ya ve el colegio, no se crea versión.
+      const [visto] = await superponerGuiones([{ id: maestra.id, titulo: maestra.titulo, descripcion: maestra.descripcion, objetivos: maestra.objetivos }], [colegioClon]);
+      const cambia = Object.entries(guion).some(([k, v]) => !igual(v, k === "etiquetas" ? maestra.etiquetas : (visto as Record<string, unknown>)[k]));
+      if (cambia) await prisma.$transaction(async (tx) => {
+        await guardarGuion(tx, maestra, colegioClon, permiso.quien.usuarioId, guion);
+        await tx.logAuditoria.create({
+          data: { usuarioId: permiso.quien.usuarioId, accion: "GUION_ADAPTADO", entidad: "NodoConocimiento", entidadId: id, datosNuevos: { institucionId: colegioClon } },
+        });
+      });
+      const tema = await prisma.nodoConocimiento.findUnique({ where: { id }, select: seleccionTema(permiso.quien) });
+      const [conGuion] = await superponerGuiones([tema!], [colegioClon]);
+      return NextResponse.json({ tema: conGuion, revalidados: 0 });
+    }
     if (!puedeEscribirEnInstitucion(permiso.quien, actual.institucionId)) {
       return noEncontrado("El tema");
     }

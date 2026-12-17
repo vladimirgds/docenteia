@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { Math, TextoMatematico } from "@/components/math";
+import { VersionColegio } from "@/components/docente/version-colegio";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -94,6 +95,10 @@ export interface EjercicioVista {
   institucionId?: string | null;
   /** Ronda 6: la imagen opcional del enunciado. */
   imagenUrl?: string | null;
+  /** Bloque E (T22): si es la versión de un colegio, el id de su original. */
+  origenMaestroId?: string | null;
+  /** …y si el catálogo corrigió el original después de adaptarlo. */
+  originalActualizado?: boolean;
 }
 
 export interface ParametroFormulario {
@@ -188,6 +193,9 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
     puedeEditar && (e.ambito === "DOCENTE" || rol === "SUPERADMIN" || Boolean(e.institucionId));
   const puedeCopiar = (e: EjercicioVista) =>
     puedeEditar && rol === "DOCENTE" && e.ambito === "MAESTRO" && e.estado === "PUBLICADO";
+  // Copy-on-Write (bloque E, T22): un docente adapta para SU colegio un
+  // ejercicio del catálogo de la plataforma; el original no cambia para nadie más.
+  const puedeAdaptar = (e: EjercicioVista) => puedeEditar && rol === "DOCENTE" && e.ambito === "MAESTRO" && !e.institucionId;
 
   const temaActual = temas.find((t) => t.id === form.nodoId) ?? null;
   // El alcance que regirá para este ejercicio: el suyo si lo ha afinado, el de
@@ -1046,6 +1054,7 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
                             </Badge>
                           )}
                           {e.plantilla && <Badge variant="contorno">Plantilla</Badge>}
+                          {e.origenMaestroId && <VersionColegio tipo="ejercicio" id={e.id} originalActualizado={e.originalActualizado} />}
                           {e.origen === "DOCENTE" && e.ambito === "MAESTRO" && (
                             <Badge variant="contorno">Autoría docente</Badge>
                           )}
@@ -1075,6 +1084,18 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
                       </td>
                       <td className="py-3">
                         <div className="flex flex-wrap justify-end gap-1">
+                          {puedeAdaptar(e) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={ocupado}
+                              onClick={() => editar(e)}
+                              title="Tus cambios se guardan como la versión de tu colegio; los demás colegios siguen viendo el original"
+                              data-testid="adaptar-colegio"
+                            >
+                              Adaptar para mi colegio
+                            </Button>
+                          )}
                           {puedeCopiar(e) && (
                             <Button
                               variant="ghost"

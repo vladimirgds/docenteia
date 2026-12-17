@@ -2,6 +2,7 @@ import type { AmbitoContenido, Prisma } from "@prisma/client";
 
 import { puedeEscribirEnInstitucion, type Autorizacion } from "./api";
 import { SELECCION_TEMA } from "./temas";
+import { SIN_CLONES_RESTAURADOS, sinMaestrasClonadasPor } from "./copia-escritura-donde";
 
 /**
  * CATÁLOGO MAESTRO Y BANCOS PRIVADOS POR DOCENTE (PMV 3 · HITO 1).
@@ -71,7 +72,12 @@ export function dondeEjerciciosVisibles(quien: Autorizacion): Prisma.EjercicioWh
     OR: [
       {
         ambito: "MAESTRO",
-        OR: [{ institucionId: null }, { institucionId: quien.institucionId }],
+        // Copy-on-Write (bloque E): la maestra que su colegio clonó se ve en
+        // su versión del colegio, no dos veces.
+        OR: [
+          { institucionId: null, ...sinMaestrasClonadasPor(quien.institucionId) },
+          { institucionId: quien.institucionId, ...SIN_CLONES_RESTAURADOS },
+        ],
       },
       { ambito: "DOCENTE", autorId: quien.usuarioId },
     ],
@@ -94,7 +100,12 @@ export function dondeEjerciciosAsignables(
     ambito: "MAESTRO",
     ...(quien.rol === "SUPERADMIN"
       ? {}
-      : { OR: [{ institucionId: null }, { institucionId: institucionDelAula }] }),
+      : {
+          OR: [
+            { institucionId: null, ...sinMaestrasClonadasPor(institucionDelAula) },
+            { institucionId: institucionDelAula, ...SIN_CLONES_RESTAURADOS },
+          ],
+        }),
   };
   const propio: Prisma.EjercicioWhereInput = { ambito: "DOCENTE", autorId: quien.usuarioId };
   return { OR: [catalogo, propio] };

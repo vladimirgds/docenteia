@@ -33,7 +33,7 @@ export default async function PaginaAsignarTarea({
         })
       : Promise.resolve([]),
     prisma.nodoConocimiento.findMany({
-      where: { estado: "PUBLICADO" },
+      where: { estado: "PUBLICADO", origenMaestroId: null },
       orderBy: { titulo: "asc" },
       select: { id: true, titulo: true },
       take: 300,

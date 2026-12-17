@@ -961,6 +961,14 @@ model NodoConocimiento {
   paqueteId String?
   paquete   PaqueteCurricular? @relation(fields: [paqueteId], references: [id], onDelete: Restrict)
 
+  /// COPY-ON-WRITE (bloque E, T22; IC §C). En un CLON: la fila del catálogo
+  /// que sustituye para su colegio (`institucionId`). La base exige que un clon
+  /// tenga colegio y no sea clon de sí mismo, y como mucho un clon vivo (no
+  /// ARCHIVADO) por maestra y colegio. Ver lib/docente/copia-escritura.ts.
+  origenMaestroId String?            @map("origen_maestro_id")
+  origenMaestro   NodoConocimiento?  @relation("ClonDelTema", fields: [origenMaestroId], references: [id], onDelete: SetNull)
+  clones          NodoConocimiento[] @relation("ClonDelTema")
+
   @@index([materiaId, orden])
   @@index([motor, nivel])
   @@index([estado, actualizadoEn])
@@ -1115,6 +1123,14 @@ model Ejercicio {
   /// maestro alcanza a los ejercicios sin motor. Para ésos, el duplicado se
   /// comprueba en la API contra el nodo del currículo, que es su contexto real.
 
+  /// COPY-ON-WRITE (bloque E, T22; IC §C). En un CLON: la fila del catálogo
+  /// que sustituye para su colegio (`institucionId`). La base exige que un clon
+  /// tenga colegio y no sea clon de sí mismo, y como mucho un clon vivo (no
+  /// ARCHIVADO) por maestra y colegio. Ver lib/docente/copia-escritura.ts.
+  origenMaestroId String?     @map("origen_maestro_id")
+  origenMaestro   Ejercicio?  @relation("ClonDelEjercicio", fields: [origenMaestroId], references: [id], onDelete: SetNull)
+  clones          Ejercicio[] @relation("ClonDelEjercicio")
+
   @@index([ambito, autorId])
   @@index([motor, nivel, validado])
   @@index([nodoId, estado])
@@ -1212,6 +1228,14 @@ model Procedimiento {
   paquete       PaqueteCurricular? @relation(fields: [paqueteId], references: [id], onDelete: Restrict)
   /// T5 (propuesta A): `capacidad_asociada` del contrato v2.2 (texto exacto CNEB).
   capacidadCneb String?
+
+  /// COPY-ON-WRITE (bloque E, T22; IC §C). En un CLON: la fila del catálogo
+  /// que sustituye para su colegio (`institucionId`). La base exige que un clon
+  /// tenga colegio y no sea clon de sí mismo, y como mucho un clon vivo (no
+  /// ARCHIVADO) por maestra y colegio. Ver lib/docente/copia-escritura.ts.
+  origenMaestroId String?         @map("origen_maestro_id")
+  origenMaestro   Procedimiento?  @relation("ClonDelProcedimiento", fields: [origenMaestroId], references: [id], onDelete: SetNull)
+  clones          Procedimiento[] @relation("ClonDelProcedimiento")
 
   @@index([nodoId, estado])
   @@index([ambito, autorId])

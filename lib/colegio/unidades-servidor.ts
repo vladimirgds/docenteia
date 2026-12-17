@@ -1,4 +1,5 @@
 import { prisma } from "../prisma.ts";
+import { superponerGuiones } from "../docente/copia-escritura.ts";
 
 export interface UnidadVista {
   id: string;
@@ -15,14 +16,16 @@ export interface UnidadVista {
  * raíz con sus subtemas (bloque D, T22).
  */
 export async function unidadesDelColegio(institucionId: string): Promise<UnidadVista[]> {
-  const [temas, filas] = await Promise.all([
+  const [crudos, filas] = await Promise.all([
     prisma.nodoConocimiento.findMany({
-      where: { estado: "PUBLICADO", OR: [{ institucionId: null }, { institucionId }] },
+      where: { estado: "PUBLICADO", origenMaestroId: null, OR: [{ institucionId: null }, { institucionId }] },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: { id: true, titulo: true, padreId: true, institucionId: true },
     }),
     prisma.institucionTema.findMany({ where: { institucionId }, select: { nodoId: true, activo: true } }),
   ]);
+  // Bloque E (T22): con el título que el colegio adaptó, si lo hizo.
+  const temas = await superponerGuiones(crudos, [institucionId]);
   const estado = new Map(filas.map((f) => [f.nodoId, f.activo]));
   const activo = (id: string) => estado.get(id) ?? true;
   const ids = new Set(temas.map((t) => t.id));
