@@ -31,7 +31,7 @@ export default async function PaginaLogin({
         <CardHeader>
           <CardTitle>Iniciar sesión</CardTitle>
           <CardDescription>
-            Accede con tu correo y contraseña.
+            Accede con tu DNI o tu correo, y tu contraseña.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

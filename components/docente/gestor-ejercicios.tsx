@@ -1020,7 +1020,8 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
                               </Badge>
                             );
                           })()}
-                          <Badge
+                          {/* La versión de un colegio lleva su propia marca (abajo). */}
+                          {!e.origenMaestroId && <Badge
                             variant={e.ambito === "DOCENTE" ? "neutro" : "contorno"}
                             title={
                               e.ambito === "DOCENTE"
@@ -1029,7 +1030,7 @@ export function GestorEjercicios({ temas, ejercicios, puedeEditar, rol }: Props)
                             }
                           >
                             {e.ambito === "DOCENTE" ? "Mi banco" : "Catálogo maestro"}
-                          </Badge>
+                          </Badge>}
                           {e.origen === "IA" && (
                             <Badge
                               variant={e.revisadoEn ? "exito" : "aviso"}

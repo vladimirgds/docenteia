@@ -67,7 +67,7 @@ console.log("\n · Inicio de sesión");
 const login = await html(null, "/login");
 // (El formulario va dentro de un Suspense —useSearchParams—: en el HTML del
 // servidor sale la tarjeta con su título, y el formulario lo pinta el navegador.)
-check("/login carga la tarjeta «Iniciar sesión»", login.status === 200 && login.texto.includes("Accede con tu correo y contraseña."), `HTTP ${login.status}`);
+check("/login carga la tarjeta «Iniciar sesión»", login.status === 200 && login.texto.includes("Accede con tu DNI o tu correo, y tu contraseña."), `HTTP ${login.status}`);
 check("…sin «¿No tienes cuenta? Regístrate como estudiante»", !login.texto.includes("Regístrate como estudiante") && !login.texto.includes("¿No tienes cuenta?") && !/href="\/registro"/.test(login.texto));
 check("…sin «¿Primera vez? Mira los tutoriales»", !login.texto.includes("Mira los tutoriales") && !login.texto.includes("¿Primera vez?") && !/href="\/ayuda"/.test(login.texto));
 
