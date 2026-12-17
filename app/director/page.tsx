@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
 import { obtenerResumenInstitucional } from "@/lib/director/datos";
+import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 
 export const metadata: Metadata = { title: "Panel institucional" };
 export const dynamic = "force-dynamic";
@@ -27,7 +28,10 @@ export const dynamic = "force-dynamic";
  */
 export default async function PaginaDirector() {
   const sesion = await auth();
-  const institucionId = sesion?.user?.institucionId ?? null;
+  // Un SUPERADMIN con un colegio activo ve el panel de ESE colegio (ver
+  // `lib/admin/colegio-activo.ts`); si no eligió ninguno, el suyo propio.
+  const activo = sesion?.user?.rol === "SUPERADMIN" ? await colegioActivoAdmin() : null;
+  const institucionId = activo?.id ?? sesion?.user?.institucionId ?? null;
 
   if (!institucionId) {
     // Un SUPERADMIN que entra aquí a PREVISUALIZAR el panel (p. ej. desde el
@@ -46,14 +50,14 @@ export default async function PaginaDirector() {
               <CardTitle>Sin colegio asignado</CardTitle>
               <CardDescription>
                 {esSuperadmin
-                  ? "Esta cuenta de administrador todavía no está vinculada a ningún colegio, así que no hay cifras institucionales que mostrar aquí todavía."
+                  ? "Elige un colegio en «Colegios» para ver aquí su panel institucional."
                   : "Tu cuenta de director todavía no está vinculada a ningún colegio. Pide al administrador de la plataforma que te asigne uno para ver aquí sus cifras."}
               </CardDescription>
             </CardHeader>
             {esSuperadmin && (
               <CardContent>
                 <Button asChild>
-                  <Link href="/admin/usuarios">Vincularme a una institución</Link>
+                  <Link href="/admin/colegios">Elegir un colegio</Link>
                 </Button>
               </CardContent>
             )}

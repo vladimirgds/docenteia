@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { LogoColegio } from "@/components/logo-colegio";
@@ -211,7 +212,9 @@ async function svgAPng(archivo: File): Promise<Blob | null> {
  * un logo que falle no impide crear el colegio: se avisa y se puede volver a
  * subir con «Editar».
  */
-export function GestorColegios({ abrirAlta = false }: { abrirAlta?: boolean }) {
+export function GestorColegios({ abrirAlta = false, colegioActivoId = null }: { abrirAlta?: boolean; colegioActivoId?: string | null }) {
+  const router = useRouter();
+  const [entrando, setEntrando] = useState<string | null>(null);
   const [colegios, setColegios] = useState<ColegioVista[] | "cargando">("cargando");
   const [almacen, setAlmacen] = useState<"supabase" | "base de datos">("base de datos");
   const [form, setForm] = useState<Formulario | null>(abrirAlta ? VACIO : null);
@@ -237,6 +240,20 @@ export function GestorColegios({ abrirAlta = false }: { abrirAlta?: boolean }) {
   useEffect(() => {
     void cargar();
   }, []);
+
+  // Pedido del cliente (17-12-2026): al hacer clic en un colegio, todo el
+  // panel se orienta sólo a ese colegio —ver `lib/admin/colegio-activo.ts`—.
+  const entrar = async (c: ColegioVista) => {
+    setEntrando(c.id);
+    const r = await pedir("/api/admin/colegio-activo", { metodo: "POST", cuerpo: { institucionId: c.id } });
+    if (!r.ok) {
+      setEntrando(null);
+      setAviso({ tono: "mal", texto: r.error });
+      return;
+    }
+    router.push("/admin");
+    router.refresh();
+  };
 
   // La vista previa de un archivo elegido (y su limpieza al cambiarlo).
   useEffect(() => {
@@ -519,11 +536,27 @@ export function GestorColegios({ abrirAlta = false }: { abrirAlta?: boolean }) {
           ) : (
             <ul className="divide-y" data-testid="lista-colegios">
               {colegios.map((c) => (
-                <li key={c.id} className="flex flex-wrap items-center gap-4 py-3" data-testid="colegio">
-                  <LogoColegio url={c.logoUrl} nombre={c.nombre} className="h-12 w-12" />
+                <li
+                  key={c.id}
+                  className={cn("flex flex-wrap items-center gap-4 py-3", c.id === colegioActivoId && "-mx-3 rounded-md bg-primary/5 px-3")}
+                  data-testid="colegio"
+                >
+                  <button
+                    type="button"
+                    onClick={() => void entrar(c)}
+                    className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`Entrar a ${c.nombre}`}
+                  >
+                    <LogoColegio url={c.logoUrl} nombre={c.nombre} className="h-12 w-12" />
+                  </button>
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">
-                      {c.nombre}
+                      <button type="button" onClick={() => void entrar(c)} className="text-left hover:underline" data-testid="nombre-colegio">
+                        {c.nombre}
+                      </button>
+                      {c.id === colegioActivoId && (
+                        <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">Colegio actual</span>
+                      )}
                       {c.codigoModular && <span className="ml-2 text-xs font-normal text-muted-foreground">Cód. {c.codigoModular}</span>}
                     </p>
                     <p className="text-sm text-muted-foreground">
@@ -560,6 +593,9 @@ export function GestorColegios({ abrirAlta = false }: { abrirAlta?: boolean }) {
                   />
                   <Button variant="outline" size="sm" onClick={() => abrir(c)}>
                     Editar
+                  </Button>
+                  <Button size="sm" onClick={() => void entrar(c)} disabled={entrando !== null} data-testid="entrar-colegio">
+                    {entrando === c.id ? "Entrando…" : "Entrar"}
                   </Button>
                 </li>
               ))}

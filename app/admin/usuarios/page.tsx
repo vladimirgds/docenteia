@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { Cabecera } from "@/components/cabecera";
 import { NavegacionAdmin } from "@/components/admin/navegacion";
 import { GestorUsuarios } from "@/components/admin/gestor-usuarios";
+import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 
 export const metadata: Metadata = { title: "Usuarios · Administración" };
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export const dynamic = "force-dynamic";
 export default async function PaginaUsuarios() {
   const sesion = await auth();
   if (!sesion?.user || sesion.user.rol !== "SUPERADMIN") redirect("/login");
+  const colegio = await colegioActivoAdmin();
 
   return (
     <div className="min-h-screen">
@@ -30,12 +32,13 @@ export default async function PaginaUsuarios() {
         <div className="space-y-2">
           <h1 className="text-3xl font-bold tracking-tight">Usuarios</h1>
           <p className="text-muted-foreground">
-            Activa o suspende cuentas, reasigna roles y vincula docentes y directores a su
-            institución.
+            {colegio
+              ? `El director, los docentes y los alumnos de ${colegio.nombre}: activa o suspende cuentas y reasigna roles.`
+              : "Activa o suspende cuentas, reasigna roles y vincula docentes y directores a su institución."}
           </p>
         </div>
 
-        <GestorUsuarios miPropioId={sesion.user.id} />
+        <GestorUsuarios key={colegio?.id ?? "todos"} miPropioId={sesion.user.id} colegio={colegio ? { id: colegio.id, nombre: colegio.nombre } : null} />
       </main>
     </div>
   );

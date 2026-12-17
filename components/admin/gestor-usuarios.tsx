@@ -61,6 +61,12 @@ interface AulaParaMatricular {
 interface Props {
   /** El id de quien está viendo el panel: sus propios controles se desactivan. */
   miPropioId: string;
+  /**
+   * El colegio activo del panel (ver `lib/admin/colegio-activo.ts`). Con él,
+   * la lista, los selectores de institución y de aula, y las altas quedan
+   * dentro de ese colegio.
+   */
+  colegio?: { id: string; nombre: string } | null;
 }
 
 // Mismo criterio que `rolUsaInstitucion` en lib/admin/usuarios.ts: un
@@ -73,12 +79,12 @@ const USA_INSTITUCION = new Set(["DOCENTE", "DIRECTOR", "GESTOR", "SUPERADMIN"])
  * listado filtrable por rol, activar/suspender, reasignar rol, vincular a
  * una institución.
  */
-export function GestorUsuarios({ miPropioId }: Props) {
+export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
   const [usuarios, setUsuarios] = useState<UsuarioVista[] | "cargando">("cargando");
   const [instituciones, setInstituciones] = useState<{ id: string; nombre: string }[]>([]);
   const [aulas, setAulas] = useState<AulaParaMatricular[]>([]);
   const [filtroRol, setFiltroRol] = useState("");
-  const [filtroInstitucion, setFiltroInstitucion] = useState("");
+  const [filtroInstitucion, setFiltroInstitucion] = useState(colegio?.id ?? "");
   const [busqueda, setBusqueda] = useState("");
   const [aviso, setAviso] = useState<{ tono: "ok" | "mal"; texto: string } | null>(null);
   const [guardando, setGuardando] = useState<string | null>(null);
@@ -125,6 +131,20 @@ export function GestorUsuarios({ miPropioId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtroRol, filtroInstitucion, busqueda]);
 
+  // Con un colegio activo, sólo él se ofrece para vincular o matricular, y
+  // sólo sus aulas.
+  const institucionesVisibles = colegio ? [{ id: colegio.id, nombre: colegio.nombre }] : instituciones;
+  const aulasVisibles = colegio ? aulas.filter((a) => a.institucionId === colegio.id) : aulas;
+
+  // Un docente, director o gestor creado con un colegio activo nace ya
+  // vinculado a él (mismo PATCH que el selector de la tabla, así queda
+  // también en la auditoría).
+  const vincularAlColegio = async (usuarioId: string): Promise<string | null> => {
+    if (!colegio) return null;
+    const r = await pedir(`/api/admin/usuarios/${usuarioId}`, { metodo: "PATCH", cuerpo: { institucionId: colegio.id } });
+    return r.ok ? null : r.error;
+  };
+
   const actualizar = async (id: string, cambios: Record<string, unknown>) => {
     setGuardando(id);
     const r = await pedir<{ usuario: UsuarioVista }>(`/api/admin/usuarios/${id}`, {
@@ -152,6 +172,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
   // selector; lo que de verdad se guarda es la matrícula (POST, igual que
   // hace /admin/aulas con "Matricular").
   const [matriculando, setMatriculando] = useState<Record<string, { institucionId: string; aulaId: string }>>({});
+  const seleccionVacia = { institucionId: colegio?.id ?? "", aulaId: "" };
 
   const matricularAlumno = (estudianteId: string, aulaId: string) => {
     setGuardando(estudianteId);
@@ -159,7 +180,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
       const r = await pedir("/api/admin/matriculas", { metodo: "POST", cuerpo: { estudianteId, aulaId } });
       setGuardando(null);
       if (r.ok) {
-        setMatriculando((m) => ({ ...m, [estudianteId]: { institucionId: "", aulaId: "" } }));
+        setMatriculando((m) => ({ ...m, [estudianteId]: seleccionVacia }));
         setAviso({ tono: "ok", texto: "Alumno matriculado." });
         cargar();
       } else {
@@ -183,15 +204,25 @@ export function GestorUsuarios({ miPropioId }: Props) {
     }
     setGuardandoAlta(true);
     iniciar(async () => {
-      const r = await pedir("/api/admin/usuarios", {
+      const r = await pedir<{ usuario: { id: string } }>("/api/admin/usuarios", {
         metodo: "POST",
         cuerpo: { ...nuevoDocente, nombre: nuevoDocente.nombre.trim(), email: nuevoDocente.email.trim(), rol: "DOCENTE" },
       });
+      const errorVinculo = r.ok ? await vincularAlColegio(r.datos.usuario.id) : null;
       setGuardandoAlta(false);
       if (r.ok) {
         setNuevoDocente({ nombre: "", email: "", password: "" });
         setCreandoDocente(false);
-        setAviso({ tono: "ok", texto: `Docente "${nuevoDocente.nombre.trim()}" creado. Vincúlalo a una institución en la tabla de abajo.` });
+        setAviso(
+          errorVinculo
+            ? { tono: "mal", texto: `Docente "${nuevoDocente.nombre.trim()}" creado, pero no se pudo vincular al colegio: ${errorVinculo}` }
+            : {
+                tono: "ok",
+                texto: colegio
+                  ? `Docente "${nuevoDocente.nombre.trim()}" creado en ${colegio.nombre}.`
+                  : `Docente "${nuevoDocente.nombre.trim()}" creado. Vincúlalo a una institución en la tabla de abajo.`,
+              },
+        );
         cargar();
       } else {
         setAviso({ tono: "mal", texto: r.error });
@@ -218,15 +249,26 @@ export function GestorUsuarios({ miPropioId }: Props) {
     }
     setGuardandoAlta(true);
     iniciar(async () => {
-      const r = await pedir("/api/admin/usuarios", {
+      const r = await pedir<{ usuario: { id: string } }>("/api/admin/usuarios", {
         metodo: "POST",
         cuerpo: { ...nuevoDirector, nombre: nuevoDirector.nombre.trim(), email: nuevoDirector.email.trim(), rol: cargoNuevo },
       });
+      const errorVinculo = r.ok ? await vincularAlColegio(r.datos.usuario.id) : null;
       setGuardandoAlta(false);
       if (r.ok) {
+        const cargo = cargoNuevo === "GESTOR" ? "Gestor académico" : "Director";
         setNuevoDirector({ nombre: "", email: "", password: "" });
         setCreandoDirector(false);
-        setAviso({ tono: "ok", texto: `${cargoNuevo === "GESTOR" ? "Gestor académico" : "Director"} "${nuevoDirector.nombre.trim()}" creado. Vincúlalo a una institución en la tabla de abajo.` });
+        setAviso(
+          errorVinculo
+            ? { tono: "mal", texto: `${cargo} "${nuevoDirector.nombre.trim()}" creado, pero no se pudo vincular al colegio: ${errorVinculo}` }
+            : {
+                tono: "ok",
+                texto: colegio
+                  ? `${cargo} "${nuevoDirector.nombre.trim()}" creado en ${colegio.nombre}.`
+                  : `${cargo} "${nuevoDirector.nombre.trim()}" creado. Vincúlalo a una institución en la tabla de abajo.`,
+              },
+        );
         cargar();
       } else {
         setAviso({ tono: "mal", texto: r.error });
@@ -242,6 +284,10 @@ export function GestorUsuarios({ miPropioId }: Props) {
   // alumno los completa en su primer inicio de sesión—.
   const [creandoAlumno, setCreandoAlumno] = useState(false);
   const [nuevoAlumno, setNuevoAlumno] = useState({ nombre: "", email: "", password: "", etapa: "", curso: "" });
+  // Con un colegio activo, el alumno se matricula al crearlo en un aula de
+  // ese colegio: es la matrícula la que lo hace «del colegio» (no tiene
+  // `institucionId` propio), y sin ella no aparecería en esta lista.
+  const [aulaNuevoAlumno, setAulaNuevoAlumno] = useState("");
 
   const etapaDelAlumno = ETAPAS.find((e) => e.valor === nuevoAlumno.etapa);
 
@@ -253,7 +299,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
     }
     setGuardandoAlta(true);
     iniciar(async () => {
-      const r = await pedir("/api/admin/usuarios", {
+      const r = await pedir<{ usuario: { id: string } }>("/api/admin/usuarios", {
         metodo: "POST",
         cuerpo: {
           nombre: nuevoAlumno.nombre.trim(),
@@ -264,11 +310,28 @@ export function GestorUsuarios({ miPropioId }: Props) {
           ...(nuevoAlumno.etapa && nuevoAlumno.curso ? { curso: Number(nuevoAlumno.curso) } : {}),
         },
       });
+      const m =
+        r.ok && colegio && aulaNuevoAlumno
+          ? await pedir("/api/admin/matriculas", { metodo: "POST", cuerpo: { estudianteId: r.datos.usuario.id, aulaId: aulaNuevoAlumno } })
+          : null;
       setGuardandoAlta(false);
       if (r.ok) {
+        const nombre = nuevoAlumno.nombre.trim();
         setNuevoAlumno({ nombre: "", email: "", password: "", etapa: "", curso: "" });
+        setAulaNuevoAlumno("");
         setCreandoAlumno(false);
-        setAviso({ tono: "ok", texto: `Alumno "${nuevoAlumno.nombre.trim()}" creado.` });
+        setAviso(
+          !colegio
+            ? { tono: "ok", texto: `Alumno "${nombre}" creado.` }
+            : m && !m.ok
+              ? { tono: "mal", texto: `Alumno "${nombre}" creado, pero no se pudo matricular: ${m.error}` }
+              : m
+                ? { tono: "ok", texto: `Alumno "${nombre}" creado y matriculado en ${colegio.nombre}.` }
+                : {
+                    tono: "ok",
+                    texto: `Alumno "${nombre}" creado, sin aula: no aparecerá en ${colegio.nombre} hasta que lo matricules (búscalo en «Aulas» → «Matricular»).`,
+                  },
+        );
         cargar();
       } else {
         setAviso({ tono: "mal", texto: r.error });
@@ -476,6 +539,21 @@ export function GestorUsuarios({ miPropioId }: Props) {
                   </Select>
                 </div>
               )}
+              {colegio && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="nuevo-alumno-aula">Aula en {colegio.nombre}</Label>
+                  <Select id="nuevo-alumno-aula" value={aulaNuevoAlumno} onChange={(e) => setAulaNuevoAlumno(e.target.value)}>
+                    <option value="">Sin aula por ahora</option>
+                    {aulasVisibles
+                      .filter((a) => a.activa)
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.etapa ? etiquetaCurso(a.etapa, a.grado) : `${a.grado}.º`} {a.seccion} — {a.nombre}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+              )}
             </div>
             <Button onClick={crearAlumno} disabled={guardandoAlta}>
               Crear alumno
@@ -496,21 +574,30 @@ export function GestorUsuarios({ miPropioId }: Props) {
             ))}
           </Select>
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="filtro-institucion">Colegio</Label>
-          <Select
-            id="filtro-institucion"
-            value={filtroInstitucion}
-            onChange={(e) => setFiltroInstitucion(e.target.value)}
-          >
-            <option value="">Todos los colegios</option>
-            {instituciones.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.nombre}
-              </option>
-            ))}
-          </Select>
-        </div>
+        {colegio ? (
+          <div className="space-y-1.5">
+            <Label>Colegio</Label>
+            <p className="flex h-9 items-center text-sm font-medium" data-testid="filtro-colegio-fijo">
+              {colegio.nombre}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor="filtro-institucion">Colegio</Label>
+            <Select
+              id="filtro-institucion"
+              value={filtroInstitucion}
+              onChange={(e) => setFiltroInstitucion(e.target.value)}
+            >
+              <option value="">Todos los colegios</option>
+              {instituciones.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.nombre}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="filtro-busqueda">Buscar</Label>
           <Input
@@ -576,7 +663,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
                           className="h-8 py-0 text-xs"
                         >
                           <option value="">Sin institución</option>
-                          {instituciones.map((i) => (
+                          {institucionesVisibles.map((i) => (
                             <option key={i.id} value={i.id}>
                               {i.nombre}
                             </option>
@@ -584,8 +671,8 @@ export function GestorUsuarios({ miPropioId }: Props) {
                         </Select>
                       ) : (
                         (() => {
-                          const seleccion = matriculando[u.id] ?? { institucionId: "", aulaId: "" };
-                          const aulasDeLaInstitucion = aulas.filter(
+                          const seleccion = matriculando[u.id] ?? seleccionVacia;
+                          const aulasDeLaInstitucion = aulasVisibles.filter(
                             (a) => a.institucionId === seleccion.institucionId && a.activa,
                           );
                           return (
@@ -613,7 +700,7 @@ export function GestorUsuarios({ miPropioId }: Props) {
                                   className="h-8 py-0 text-xs"
                                 >
                                   <option value="">Matricular en…</option>
-                                  {instituciones.map((i) => (
+                                  {institucionesVisibles.map((i) => (
                                     <option key={i.id} value={i.id}>
                                       {i.nombre}
                                     </option>
