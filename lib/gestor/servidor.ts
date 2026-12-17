@@ -77,7 +77,7 @@ export const cifrar = (password: string) => bcrypt.hash(password, 10);
  */
 export async function resumenDelColegio(institucionId: string) {
   const [fila, aulas, docentes, matriculas, ocupadas] = await Promise.all([
-    prisma.institucion.findUnique({ where: { id: institucionId }, select: { id: true, nombre: true, codigoModular: true, logoUrl: true, maxAlumnos: true } }),
+    prisma.institucion.findUnique({ where: { id: institucionId }, select: { id: true, nombre: true, codigoModular: true, logoUrl: true, maxAlumnos: true, colorPrimario: true, colorSecundario: true, colorSuperficieSuave: true } }),
     prisma.aula.findMany({
       where: { institucionId },
       orderBy: [{ activa: "desc" }, { etapa: "asc" }, { grado: "asc" }, { seccion: "asc" }],
@@ -111,7 +111,9 @@ export async function resumenDelColegio(institucionId: string) {
     // T11.1: misma regla que el tope (alumnos distintos con matrícula).
     contarAlumnosDelColegio(prisma, institucionId),
   ]);
-  const colegio = fila ? { id: fila.id, nombre: fila.nombre, codigoModular: fila.codigoModular, logoUrl: fila.logoUrl } : null;
+  const colegio = fila
+    ? { id: fila.id, nombre: fila.nombre, codigoModular: fila.codigoModular, logoUrl: fila.logoUrl, colorPrimario: fila.colorPrimario, colorSecundario: fila.colorSecundario, colorSuperficieSuave: fila.colorSuperficieSuave }
+    : null;
   const maximo = maximoEfectivo(fila?.maxAlumnos);
 
   const alumnos = new Map<string, { id: string; nombre: string; email: string; dni: string | null; activo: boolean; aulas: { id: string; nombre: string }[] }>();

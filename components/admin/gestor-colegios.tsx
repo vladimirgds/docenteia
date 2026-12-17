@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { EditorMarca } from "@/components/colegio/editor-marca";
 import { LogoColegio } from "@/components/logo-colegio";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,6 +24,10 @@ interface ColegioVista {
   distrito: string | null;
   direccion: string | null;
   logoUrl: string | null;
+  /** Bloque C (T22): colores de marca; null = los de la plataforma. */
+  colorPrimario?: string | null;
+  colorSecundario?: string | null;
+  colorSuperficieSuave?: string | null;
   _count: { usuarios: number; aulas: number };
   /** T11: alumnos distintos matriculados y `max_alumnos` (null = sin límite). */
   capacidad?: { alumnos: number; maximo: number | null; disponibles: number | null };
@@ -219,6 +224,7 @@ export function GestorColegios({ abrirAlta = false, colegioActivoId = null }: { 
   const [almacen, setAlmacen] = useState<"supabase" | "base de datos">("base de datos");
   const [form, setForm] = useState<Formulario | null>(abrirAlta ? VACIO : null);
   const [logoActual, setLogoActual] = useState<string | null>(null);
+  const [marcaAbierta, setMarcaAbierta] = useState<string | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null);
   const [quitarLogo, setQuitarLogo] = useState(false);
@@ -594,9 +600,31 @@ export function GestorColegios({ abrirAlta = false, colegioActivoId = null }: { 
                   <Button variant="outline" size="sm" onClick={() => abrir(c)}>
                     Editar
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setMarcaAbierta(marcaAbierta === c.id ? null : c.id)}
+                    data-testid="abrir-marca"
+                    aria-expanded={marcaAbierta === c.id}
+                  >
+                    {c.colorPrimario && <span className="mr-1.5 inline-block h-3 w-3 rounded-full" style={{ background: c.colorPrimario }} />}
+                    Colores
+                  </Button>
                   <Button size="sm" onClick={() => void entrar(c)} disabled={entrando !== null} data-testid="entrar-colegio">
                     {entrando === c.id ? "Entrando…" : "Entrar"}
                   </Button>
+                  {marcaAbierta === c.id && (
+                    <div className="w-full rounded-md border bg-muted/20 p-4">
+                      <p className="mb-3 text-sm font-medium">Colores de marca de {c.nombre}</p>
+                      <EditorMarca
+                        colegio={c}
+                        alGuardar={async (a) => {
+                          setAviso(a);
+                          if (a.tono === "ok") await cargar();
+                        }}
+                      />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

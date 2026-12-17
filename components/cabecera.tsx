@@ -6,6 +6,7 @@ import { LogoColegio } from "@/components/logo-colegio";
 import { Button } from "@/components/ui/button";
 import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 import { institucionDeUsuario, type InstitucionVisible } from "@/lib/instituciones/datos";
+import { cssDeMarca } from "@/lib/marca/paleta";
 import { ETIQUETA_ROL, INICIO_POR_ROL } from "@/lib/rbac";
 
 /**
@@ -30,9 +31,13 @@ export async function Cabecera() {
 
   const { name, rol } = sesion.user;
   const colegio = await colegioDe(sesion.user.id, rol);
+  // Bloque C (T22): los colores de marca del colegio, si los tiene. `cssDeMarca`
+  // sólo escribe colores #RRGGBB ya normalizados: nunca texto arbitrario.
+  const marca = colegio ? cssDeMarca(colegio) : null;
 
   return (
-    <header className="border-b">
+    <header className="border-b" style={marca ? { borderBottomColor: "var(--brand-primary)" } : undefined}>
+      {marca && <style data-testid="estilo-marca" dangerouslySetInnerHTML={{ __html: marca }} />}
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <Link href={INICIO_POR_ROL[rol]} className="shrink-0 font-semibold tracking-tight">

@@ -365,6 +365,14 @@ model Institucion {
   /// login, altas ni matrículas): falta la decisión de política del cliente.
   fechaExpiracion DateTime? @map("fecha_expiracion") @db.Date
 
+  /// MARCA (bloque C, T22; IC §D «Smart Auto-Branding»). Nombres de columna
+  /// los del cliente. NULL = colores de la plataforma. Formato #RRGGBB en
+  /// mayúsculas (CHECK `instituciones_colores_formato`); el primario cumple
+  /// WCAG AA con texto blanco (lo comprueba la aplicación, lib/marca/paleta.ts).
+  colorPrimario        String? @map("color_primario")
+  colorSecundario      String? @map("color_secundario")
+  colorSuperficieSuave String? @map("color_superficie_suave")
+
   usuarios Usuario[]
   aulas    Aula[]
 

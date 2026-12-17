@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { GraduationCap, School, Upload, Users } from "lucide-react";
+import { GraduationCap, Palette, School, Upload, Users } from "lucide-react";
+
+import { EditorMarca } from "@/components/colegio/editor-marca";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +16,7 @@ import { pedir } from "@/lib/docente/cliente";
 import type { ResumenGestor } from "@/lib/gestor/servidor";
 import { cn } from "@/lib/utils";
 
-type Pestana = "aulas" | "docentes" | "alumnos";
+type Pestana = "aulas" | "docentes" | "alumnos" | "marca";
 type Aviso = { tono: "ok" | "mal"; texto: string } | null;
 
 interface ResultadoImportacion {
@@ -65,10 +67,11 @@ export function PanelGestor({ inicial }: { inicial: ResumenGestor }) {
     });
 
   const aulasActivas = datos.aulas.filter((a) => a.activa);
-  const pestanas: { clave: Pestana; titulo: string; icono: typeof School; n: number }[] = [
+  const pestanas: { clave: Pestana; titulo: string; icono: typeof School; n?: number }[] = [
     { clave: "aulas", titulo: "Aulas", icono: School, n: datos.aulas.length },
     { clave: "docentes", titulo: "Docentes", icono: Users, n: datos.docentes.length },
     { clave: "alumnos", titulo: "Alumnos", icono: GraduationCap, n: datos.estudiantes.length },
+    { clave: "marca", titulo: "Colores", icono: Palette },
   ];
 
   return (
@@ -112,7 +115,7 @@ export function PanelGestor({ inicial }: { inicial: ResumenGestor }) {
           >
             <p.icono className="h-4 w-4" />
             {p.titulo}
-            <span className="rounded-full bg-muted px-2 text-xs">{p.n}</span>
+            {p.n !== undefined && <span className="rounded-full bg-muted px-2 text-xs">{p.n}</span>}
           </button>
         ))}
       </div>
@@ -131,6 +134,19 @@ export function PanelGestor({ inicial }: { inicial: ResumenGestor }) {
       {pestana === "docentes" && <PestanaDocentes datos={datos} pendiente={pendiente} ejecutar={ejecutar} />}
       {pestana === "alumnos" && (
         <PestanaAlumnos datos={datos} aulasActivas={aulasActivas} pendiente={pendiente} ejecutar={ejecutar} setAviso={setAviso} recargar={recargar} />
+      )}
+      {pestana === "marca" && datos.colegio && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Colores de {datos.colegio.nombre}</CardTitle>
+            <CardDescription>
+              Los colores que verán los docentes y alumnos del colegio. Se pueden sacar del logo; todos cumplen el contraste mínimo de lectura (WCAG AA).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <EditorMarca colegio={datos.colegio} alGuardar={async (a) => { setAviso(a); if (a.tono === "ok") await recargar(); }} />
+          </CardContent>
+        </Card>
       )}
     </div>
   );

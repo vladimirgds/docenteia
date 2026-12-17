@@ -14,6 +14,9 @@ export const SELECCION_INSTITUCION = {
   direccion: true,
   logoUrl: true,
   logoPdfUrl: true,
+  colorPrimario: true,
+  colorSecundario: true,
+  colorSuperficieSuave: true,
 } as const;
 
 export interface InstitucionVisible {
@@ -27,6 +30,10 @@ export interface InstitucionVisible {
   direccion: string | null;
   logoUrl: string | null;
   logoPdfUrl: string | null;
+  /** Bloque C (T22): paleta de marca; null = colores de la plataforma. */
+  colorPrimario: string | null;
+  colorSecundario: string | null;
+  colorSuperficieSuave: string | null;
 }
 
 /**
