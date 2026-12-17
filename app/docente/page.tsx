@@ -32,6 +32,7 @@ import {
   type SenalesDeRiesgo,
   type TareaEnBruto,
 } from "@/lib/docente/metricas";
+import { colegioActivoAdmin, perfilesDelColegio } from "@/lib/admin/colegio-activo";
 
 /** Insignia de color del semáforo de riesgo (sección 5 del HITO 4). */
 const COLOR_RIESGO: Record<NivelDeRiesgo, string> = {
@@ -66,6 +67,10 @@ export const dynamic = "force-dynamic";
 export default async function PanelDocente() {
   const sesion = await auth();
   const quien = autorizacionDeSesion(sesion?.user);
+  // Un SUPERADMIN con un colegio activo (ver `lib/admin/colegio-activo.ts`)
+  // ve sólo a los alumnos de ese colegio, no los de toda la plataforma.
+  const colegio = sesion?.user?.rol === "SUPERADMIN" ? await colegioActivoAdmin() : null;
+  const dePerfiles = colegio ? perfilesDelColegio(colegio.id) : {};
 
   const [
     perfiles,
@@ -80,6 +85,7 @@ export default async function PanelDocente() {
     aulasDelReporte,
   ] = await Promise.all([
     prisma.perfilEstudiante.findMany({
+      where: dePerfiles,
       orderBy: { creadoEn: "desc" },
       take: 50,
       include: {
@@ -99,10 +105,12 @@ export default async function PanelDocente() {
     }),
     // Un registro por intento de práctica calificado.
     prisma.registroProgreso.findMany({
+      where: colegio ? { perfil: dePerfiles } : {},
       select: { perfilId: true, tema: true, acierto: true, creadoEn: true },
     }),
     // El catálogo de debilidades acumuladas del grupo.
     prisma.registroError.findMany({
+      where: colegio ? { perfil: dePerfiles } : {},
       select: { tema: true, tipoError: true, ocurrencias: true },
     }),
     prisma.nodoConocimiento.count({ where: { estado: "PUBLICADO" } }),

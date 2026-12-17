@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
+import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 
 /**
  * Lo que comparten las rutas de /api/director: quién entra y a qué colegio
@@ -47,7 +48,12 @@ export async function exigirDirector(): Promise<Resultado> {
     };
   }
 
-  if (!usuario.institucionId) {
+  // Un SUPERADMIN con un colegio activo (ver `lib/admin/colegio-activo.ts`)
+  // ve el panel —y descarga sus reportes— de ESE colegio, no del suyo.
+  const institucionId =
+    usuario.rol === "SUPERADMIN" ? ((await colegioActivoAdmin())?.id ?? usuario.institucionId) : usuario.institucionId;
+
+  if (!institucionId) {
     return {
       ok: false,
       respuesta: NextResponse.json(
@@ -62,6 +68,6 @@ export async function exigirDirector(): Promise<Resultado> {
 
   return {
     ok: true,
-    quien: { usuarioId: usuario.id, institucionId: usuario.institucionId },
+    quien: { usuarioId: usuario.id, institucionId },
   };
 }

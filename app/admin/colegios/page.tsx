@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { Cabecera } from "@/components/cabecera";
 import { NavegacionAdmin } from "@/components/admin/navegacion";
 import { GestorColegios } from "@/components/admin/gestor-colegios";
+import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 
 export const metadata: Metadata = { title: "Colegios · Administración" };
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ export default async function PaginaColegios({ searchParams }: { searchParams: P
   const sesion = await auth();
   if (!sesion?.user || sesion.user.rol !== "SUPERADMIN") redirect("/login");
   const { nuevo } = await searchParams;
+  const activo = await colegioActivoAdmin();
 
   return (
     <div className="min-h-screen">
@@ -29,11 +31,12 @@ export default async function PaginaColegios({ searchParams }: { searchParams: P
           <h1 className="text-3xl font-bold tracking-tight">Colegios</h1>
           <p className="text-muted-foreground">
             Registra cada institución con su ubicación, su dirección y su logo: se verán en la cabecera de sus
-            usuarios y en el membrete de sus reportes.
+            usuarios y en el membrete de sus reportes. Haz clic en un colegio para trabajar sólo con él: su
+            director, sus docentes, sus alumnos y sus aulas.
           </p>
         </div>
 
-        <GestorColegios abrirAlta={nuevo === "1"} />
+        <GestorColegios abrirAlta={nuevo === "1"} colegioActivoId={activo?.id ?? null} />
       </main>
     </div>
   );

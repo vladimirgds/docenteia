@@ -4,17 +4,19 @@ import { auth, signOut } from "@/auth";
 import { VolverAdmin } from "@/components/admin/volver-admin";
 import { LogoColegio } from "@/components/logo-colegio";
 import { Button } from "@/components/ui/button";
+import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 import { institucionDeUsuario, type InstitucionVisible } from "@/lib/instituciones/datos";
 import { ETIQUETA_ROL, INICIO_POR_ROL } from "@/lib/rbac";
 
 /**
  * El colegio del usuario (logo y nombre) para la cabecera. Director, docente
- * y alumno lo ven siempre; el superadministrador, no —su panel abarca todos
- * los colegios—. Un fallo al consultarlo deja la cabecera sin colegio, nunca
- * la página sin cabecera.
+ * y alumno lo ven siempre; el superadministrador, sólo el colegio que eligió
+ * en el panel (ver `lib/admin/colegio-activo.ts`) —sin elegir, su panel
+ * abarca todos los colegios—. Un fallo al consultarlo deja la cabecera sin
+ * colegio, nunca la página sin cabecera.
  */
 async function colegioDe(id: string, rol: Parameters<typeof institucionDeUsuario>[1]): Promise<InstitucionVisible | null> {
-  if (rol === "SUPERADMIN") return null;
+  if (rol === "SUPERADMIN") return colegioActivoAdmin();
   try {
     return await institucionDeUsuario(id, rol);
   } catch {
