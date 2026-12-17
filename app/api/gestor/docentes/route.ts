@@ -6,6 +6,7 @@ import { fallo, leerCuerpo } from "@/lib/docente/api";
 import { exigirGestor } from "@/lib/gestor/api";
 import { crearDocenteGestorSchema } from "@/lib/gestor/esquemas";
 import { cifrar } from "@/lib/gestor/servidor";
+import { MENSAJE_DNI_REPETIDO, choqueEsDeDni } from "@/lib/usuarios/dni";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
 
   try {
     const docente = await prisma.usuario.create({
-      data: { nombre: d.nombre, email: d.email, passwordHash: await cifrar(d.password), rol: "DOCENTE", institucionId: permiso.quien.institucionId },
+      data: { nombre: d.nombre, email: d.email, dni: d.dni ?? null, passwordHash: await cifrar(d.password), rol: "DOCENTE", institucionId: permiso.quien.institucionId },
       select: { id: true, nombre: true, email: true, activo: true },
     });
     await prisma.logAuditoria.create({
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ docente }, { status: 201 });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      if (choqueEsDeDni(e)) return NextResponse.json({ error: MENSAJE_DNI_REPETIDO }, { status: 409 });
       return NextResponse.json({ error: "Ya existe una cuenta con ese correo electrónico." }, { status: 409 });
     }
     return fallo(e, "gestor/docentes:crear");

@@ -47,7 +47,7 @@ export async function matricularEnAula(tx: Tx, estudianteId: string, aula: AulaP
 /** Crea una cuenta de alumno (con su perfil, del grado del aula) y la deja auditada. */
 export async function crearAlumno(
   tx: Tx,
-  datos: { nombre: string; email: string; passwordHash: string },
+  datos: { nombre: string; email: string; passwordHash: string; dni?: string | null },
   aula: AulaParaMatricular,
   gestorId: string,
 ) {
@@ -55,6 +55,7 @@ export async function crearAlumno(
     data: {
       nombre: datos.nombre,
       email: datos.email,
+      dni: datos.dni ?? null,
       passwordHash: datos.passwordHash,
       rol: "ESTUDIANTE",
       perfilEstudiante: { create: { etapa: aula.etapa ?? null, curso: aula.etapa ? aula.grado : null, metadatos: {} } },
@@ -96,14 +97,14 @@ export async function resumenDelColegio(institucionId: string) {
     prisma.usuario.findMany({
       where: { institucionId, rol: "DOCENTE" },
       orderBy: { nombre: "asc" },
-      select: { id: true, nombre: true, email: true, activo: true, _count: { select: { aulasComoDocente: true } } },
+      select: { id: true, nombre: true, email: true, dni: true, activo: true, _count: { select: { aulasComoDocente: true } } },
     }),
     prisma.matricula.findMany({
       where: { aula: { institucionId } },
       orderBy: { estudiante: { nombre: "asc" } },
       select: {
         aula: { select: { id: true, nombre: true } },
-        estudiante: { select: { id: true, nombre: true, email: true, activo: true } },
+        estudiante: { select: { id: true, nombre: true, email: true, dni: true, activo: true } },
       },
       take: 10_000,
     }),
@@ -113,7 +114,7 @@ export async function resumenDelColegio(institucionId: string) {
   const colegio = fila ? { id: fila.id, nombre: fila.nombre, codigoModular: fila.codigoModular, logoUrl: fila.logoUrl } : null;
   const maximo = maximoEfectivo(fila?.maxAlumnos);
 
-  const alumnos = new Map<string, { id: string; nombre: string; email: string; activo: boolean; aulas: { id: string; nombre: string }[] }>();
+  const alumnos = new Map<string, { id: string; nombre: string; email: string; dni: string | null; activo: boolean; aulas: { id: string; nombre: string }[] }>();
   for (const m of matriculas) {
     const a = alumnos.get(m.estudiante.id) ?? { ...m.estudiante, aulas: [] };
     a.aulas.push(m.aula);
@@ -136,7 +137,7 @@ export async function resumenDelColegio(institucionId: string) {
       docente: a.docente?.nombre ?? null,
       alumnos: a._count.matriculas,
     })),
-    docentes: docentes.map((d) => ({ id: d.id, nombre: d.nombre, email: d.email, activo: d.activo, aulas: d._count.aulasComoDocente })),
+    docentes: docentes.map((d) => ({ id: d.id, nombre: d.nombre, email: d.email, dni: d.dni, activo: d.activo, aulas: d._count.aulasComoDocente })),
     estudiantes: [...alumnos.values()],
   };
 }

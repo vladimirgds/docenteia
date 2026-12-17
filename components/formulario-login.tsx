@@ -34,7 +34,7 @@ export function FormularioLogin() {
       // Mensaje deliberadamente genérico: no se distingue "no existe ese
       // correo" de "la contraseña no es correcta", para no confirmar qué
       // cuentas están registradas.
-      setError("Correo o contraseña incorrectos.");
+      setError("DNI, correo o contraseña incorrectos.");
       setEnviando(false);
       return;
     }
@@ -55,14 +55,16 @@ export function FormularioLogin() {
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="email">Correo electrónico</Label>
+        <Label htmlFor="email">DNI o correo electrónico</Label>
         <Input
           id="email"
           name="email"
-          type="email"
-          autoComplete="email"
+          type="text"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           required
-          placeholder="tu@correo.com"
+          placeholder="12345678 o tu@correo.com"
         />
       </div>
 

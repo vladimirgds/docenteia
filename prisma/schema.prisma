@@ -241,6 +241,10 @@ enum MotivoCambioNivel {
 model Usuario {
   id            String   @id @default(cuid())
   email         String   @unique
+  // Bloque B (T22): DNI peruano de 8 dígitos, opcional y único en toda la
+  // plataforma. Se puede entrar con él en lugar del correo. El formato lo
+  // exige también la base (CHECK `usuarios_dni_formato`).
+  dni           String?  @unique
   passwordHash  String
   nombre        String
   rol           Rol      @default(ESTUDIANTE)

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ROLES } from "../rbac.ts";
+import { dniOpcional } from "../usuarios/dni.ts";
 
 /**
  * Gestión de usuarios y roles (HITO 4 — cierre PMV2, "3.B Control de Accesos
@@ -27,6 +28,8 @@ export const patchUsuarioSchema = z.object({
   /// sin esto no habría forma de pedir "quita la institución" sin, a la vez,
   /// estar obligado a mandar también `rol` o `activo`.
   institucionId: z.string().trim().min(1).nullable().optional(),
+  /** Bloque B (T22): DNI de 8 dígitos; `null` o "" lo quita. */
+  dni: dniOpcional,
 });
 export type PatchUsuario = z.infer<typeof patchUsuarioSchema>;
 
@@ -91,6 +94,8 @@ export const crearUsuarioSchema = z
     rol: z.enum(["DOCENTE", "ESTUDIANTE", "DIRECTOR", "GESTOR"]),
     etapa: z.enum(["PRIMARIA", "SECUNDARIA", "SUPERIOR"]).optional(),
     curso: z.number().int().min(1).max(10).optional(),
+    /** Bloque B (T22): opcional; con él la persona también entra por DNI. */
+    dni: dniOpcional,
   })
   .refine((d) => d.rol === "ESTUDIANTE" || (d.etapa === undefined && d.curso === undefined), {
     message: "Etapa y curso sólo tienen sentido para un alumno.",

@@ -96,6 +96,16 @@ export async function POST(req: Request) {
         })
       ).map((u) => [u.email, u]),
     );
+    // Bloque B (T22): DNI ya usados por OTRA cuenta. Una fila nueva con uno
+    // de ellos se rechaza sola, en vez de tumbar el lote entero con un P2002.
+    const dnisDelArchivo = filas.flatMap((f) => (f.dni ? [f.dni] : []));
+    const dniUsados = new Map(
+      dnisDelArchivo.length === 0
+        ? []
+        : (
+            await prisma.usuario.findMany({ where: { dni: { in: dnisDelArchivo } }, select: { email: true, dni: true } })
+          ).map((u) => [u.dni!, u.email]),
+    );
     for (const fila of filas) {
       const base = { linea: fila.linea, email: fila.email, nombre: fila.nombre };
       const aula = buscarAula(fila.aula);
@@ -110,6 +120,10 @@ export async function POST(req: Request) {
       const existente = existentes.get(fila.email);
       if (existente && existente.rol !== "ESTUDIANTE") {
         resultados.push({ ...base, estado: "error", error: "Ese correo es de una cuenta que no es de alumno." });
+        continue;
+      }
+      if (!existente && fila.dni && dniUsados.has(fila.dni)) {
+        resultados.push({ ...base, estado: "error", error: `El DNI ${fila.dni} ya pertenece a otra cuenta.` });
         continue;
       }
       planes.push(existente ? { tipo: "matricular", base, estudianteId: existente.id, aula } : { tipo: "crear", base, fila, aula });
@@ -157,7 +171,7 @@ export async function POST(req: Request) {
               crear.length === 0
                 ? []
                 : await tx.usuario.createManyAndReturn({
-                    data: crear.map((p) => ({ nombre: p.fila.nombre, email: p.fila.email, passwordHash: claves.get(p.base.linea)!.passwordHash, rol: "ESTUDIANTE" as const })),
+                    data: crear.map((p) => ({ nombre: p.fila.nombre, email: p.fila.email, dni: p.fila.dni, passwordHash: claves.get(p.base.linea)!.passwordHash, rol: "ESTUDIANTE" as const })),
                     select: { id: true, email: true },
                   });
             const idPorEmail = new Map(nuevos.map((u) => [u.email, u.id]));
@@ -234,7 +248,7 @@ export async function POST(req: Request) {
         }
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
           return NextResponse.json(
-            { error: "Un correo del archivo se registró mientras se importaba. No se importó nada: vuelve a importar el archivo." },
+            { error: "Un correo o DNI del archivo se registró mientras se importaba. No se importó nada: vuelve a importar el archivo." },
             { status: 409 },
           );
         }

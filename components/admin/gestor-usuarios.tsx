@@ -36,6 +36,8 @@ interface UsuarioVista {
   id: string;
   nombre: string;
   email: string;
+  /** Bloque B (T22): DNI de 8 dígitos, si lo tiene. */
+  dni?: string | null;
   rol: (typeof ROLES)[number];
   activo: boolean;
   creadoEn: string;
@@ -193,7 +195,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
   // independiente de a qué institución o a qué aula vaya a parar —eso se
   // decide después, aquí mismo (institución) o en /admin/aulas (aula)—.
   const [creandoDocente, setCreandoDocente] = useState(false);
-  const [nuevoDocente, setNuevoDocente] = useState({ nombre: "", email: "", password: "" });
+  const [nuevoDocente, setNuevoDocente] = useState({ nombre: "", email: "", dni: "", password: "" });
   const [guardandoAlta, setGuardandoAlta] = useState(false);
 
   const crearDocente = () => {
@@ -211,7 +213,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
       const errorVinculo = r.ok ? await vincularAlColegio(r.datos.usuario.id) : null;
       setGuardandoAlta(false);
       if (r.ok) {
-        setNuevoDocente({ nombre: "", email: "", password: "" });
+        setNuevoDocente({ nombre: "", email: "", dni: "", password: "" });
         setCreandoDocente(false);
         setAviso(
           errorVinculo
@@ -239,7 +241,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
   const [creandoDirector, setCreandoDirector] = useState(false);
   const [cargoNuevo, setCargoNuevo] = useState<"DIRECTOR" | "GESTOR">("DIRECTOR");
   const nombreCargo = cargoNuevo === "GESTOR" ? "gestor académico" : "director";
-  const [nuevoDirector, setNuevoDirector] = useState({ nombre: "", email: "", password: "" });
+  const [nuevoDirector, setNuevoDirector] = useState({ nombre: "", email: "", dni: "", password: "" });
 
   const crearDirector = () => {
     if (!nuevoDirector.nombre.trim()) return setAviso({ tono: "mal", texto: `El ${nombreCargo} necesita un nombre.` });
@@ -257,7 +259,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
       setGuardandoAlta(false);
       if (r.ok) {
         const cargo = cargoNuevo === "GESTOR" ? "Gestor académico" : "Director";
-        setNuevoDirector({ nombre: "", email: "", password: "" });
+        setNuevoDirector({ nombre: "", email: "", dni: "", password: "" });
         setCreandoDirector(false);
         setAviso(
           errorVinculo
@@ -283,7 +285,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
   // listos de una vez si el administrador los sabe —si no, el propio
   // alumno los completa en su primer inicio de sesión—.
   const [creandoAlumno, setCreandoAlumno] = useState(false);
-  const [nuevoAlumno, setNuevoAlumno] = useState({ nombre: "", email: "", password: "", etapa: "", curso: "" });
+  const [nuevoAlumno, setNuevoAlumno] = useState({ nombre: "", email: "", dni: "", password: "", etapa: "", curso: "" });
   // Con un colegio activo, el alumno se matricula al crearlo en un aula de
   // ese colegio: es la matrícula la que lo hace «del colegio» (no tiene
   // `institucionId` propio), y sin ella no aparecería en esta lista.
@@ -304,6 +306,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
         cuerpo: {
           nombre: nuevoAlumno.nombre.trim(),
           email: nuevoAlumno.email.trim(),
+          dni: nuevoAlumno.dni.trim(),
           password: nuevoAlumno.password,
           rol: "ESTUDIANTE",
           ...(nuevoAlumno.etapa ? { etapa: nuevoAlumno.etapa } : {}),
@@ -317,7 +320,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
       setGuardandoAlta(false);
       if (r.ok) {
         const nombre = nuevoAlumno.nombre.trim();
-        setNuevoAlumno({ nombre: "", email: "", password: "", etapa: "", curso: "" });
+        setNuevoAlumno({ nombre: "", email: "", dni: "", password: "", etapa: "", curso: "" });
         setAulaNuevoAlumno("");
         setCreandoAlumno(false);
         setAviso(
@@ -391,7 +394,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
         <Card>
           <CardContent className="space-y-3 pt-6">
             <p className="text-sm font-medium">Formulario de Docentes</p>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor="nuevo-docente-nombre">Nombre</Label>
                 <Input
@@ -408,6 +411,17 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                   placeholder="docente@colegio.edu"
                   value={nuevoDocente.email}
                   onChange={(e) => setNuevoDocente({ ...nuevoDocente, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="nuevo-docente-dni">DNI (opcional)</Label>
+                <Input
+                  id="nuevo-docente-dni"
+                  inputMode="numeric"
+                  maxLength={8}
+                  placeholder="8 dígitos"
+                  value={nuevoDocente.dni}
+                  onChange={(e) => setNuevoDocente({ ...nuevoDocente, dni: e.target.value.replace(/\D/g, "") })}
                 />
               </div>
               <div className="space-y-1.5">
@@ -437,7 +451,7 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                 Crea aulas, registra docentes y matricula o importa alumnos de su colegio. No ve calificaciones, progreso ni libretas.
               </p>
             )}
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor="nuevo-director-nombre">Nombre</Label>
                 <Input
@@ -454,6 +468,17 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                   placeholder={cargoNuevo === "GESTOR" ? "gestion@colegio.edu" : "director@colegio.edu"}
                   value={nuevoDirector.email}
                   onChange={(e) => setNuevoDirector({ ...nuevoDirector, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="nuevo-director-dni">DNI (opcional)</Label>
+                <Input
+                  id="nuevo-director-dni"
+                  inputMode="numeric"
+                  maxLength={8}
+                  placeholder="8 dígitos"
+                  value={nuevoDirector.dni}
+                  onChange={(e) => setNuevoDirector({ ...nuevoDirector, dni: e.target.value.replace(/\D/g, "") })}
                 />
               </div>
               <div className="space-y-1.5">
@@ -495,6 +520,17 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                   placeholder="alumno@correo.com"
                   value={nuevoAlumno.email}
                   onChange={(e) => setNuevoAlumno({ ...nuevoAlumno, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="nuevo-alumno-dni">DNI (opcional)</Label>
+                <Input
+                  id="nuevo-alumno-dni"
+                  inputMode="numeric"
+                  maxLength={8}
+                  placeholder="8 dígitos"
+                  value={nuevoAlumno.dni}
+                  onChange={(e) => setNuevoAlumno({ ...nuevoAlumno, dni: e.target.value.replace(/\D/g, "") })}
                 />
               </div>
               <div className="space-y-1.5">
@@ -639,7 +675,24 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                         </Badge>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground">{u.email}</td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {u.email}
+                      <div className="text-xs">
+                        {u.dni ? `DNI ${u.dni}` : "Sin DNI"}{" "}
+                        <button
+                          type="button"
+                          className="text-primary hover:underline disabled:opacity-50"
+                          disabled={guardando === u.id}
+                          data-testid="editar-dni"
+                          onClick={() => {
+                            const valor = window.prompt(`DNI de ${u.nombre} (8 dígitos; vacío para quitarlo):`, u.dni ?? "");
+                            if (valor !== null) void actualizar(u.id, { dni: valor.trim() });
+                          }}
+                        >
+                          {u.dni ? "cambiar" : "añadir"}
+                        </button>
+                      </div>
+                    </td>
                     <td className="px-3 py-2">
                       <Select
                         value={u.rol}

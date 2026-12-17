@@ -6,6 +6,7 @@ import { z } from "zod";
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
 import { explicarFalloDeBaseDeDatos } from "@/lib/errores-bd";
+import { esDni } from "@/lib/usuarios/dni";
 import {
   bloqueoDeLogin,
   ipDeLaPeticion,
@@ -17,9 +18,15 @@ import {
 const MAXIMO_FALLOS_LOGIN = 5;
 const BLOQUEO_LOGIN_MS = 15 * 60_000;
 
-/** Esquema de las credenciales. Se valida antes de tocar la base de datos. */
+/**
+ * Esquema de las credenciales. Se valida antes de tocar la base de datos.
+ * El campo se sigue llamando `email` por compatibilidad, pero acepta «DNI o
+ * correo» (bloque B, T22): 8 dígitos se buscan por DNI; lo demás debe ser un
+ * correo válido.
+ */
+const correoSchema = z.string().email().toLowerCase().trim();
 const credencialesSchema = z.object({
-  email: z.string().email().toLowerCase().trim(),
+  email: z.string().trim().min(1).max(200),
   password: z.string().min(1),
 });
 
@@ -35,7 +42,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       async authorize(raw, request) {
         const parsed = credencialesSchema.safeParse(raw);
         if (!parsed.success) return null;
-        const { email, password } = parsed.data;
+        const { email: identificador, password } = parsed.data;
+        let donde: { dni: string } | { email: string };
+        if (esDni(identificador)) {
+          donde = { dni: identificador };
+        } else {
+          const correo = correoSchema.safeParse(identificador);
+          if (!correo.success) return null;
+          donde = { email: correo.data };
+        }
 
         // 5 FALLOS SEGUIDOS DESDE LA MISMA IP BLOQUEAN 15 MINUTOS (HITO 4):
         // la fuerza bruta contra el login se corta ANTES de tocar la base de
@@ -54,7 +69,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         let usuario;
         try {
           usuario = await prisma.usuario.findUnique({
-            where: { email },
+            where: donde,
             include: {
               perfilEstudiante: {
                 select: { id: true, nivelActual: true },
