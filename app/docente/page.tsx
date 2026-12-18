@@ -113,8 +113,8 @@ export default async function PanelDocente() {
       where: colegio ? { perfil: dePerfiles } : {},
       select: { tema: true, tipoError: true, ocurrencias: true },
     }),
-    prisma.nodoConocimiento.count({ where: { estado: "PUBLICADO" } }),
-    prisma.nodoConocimiento.count({ where: { estado: "BORRADOR" } }),
+    prisma.nodoConocimiento.count({ where: { estado: "PUBLICADO", origenMaestroId: null } }),
+    prisma.nodoConocimiento.count({ where: { estado: "BORRADOR", origenMaestroId: null } }),
     // PMV 3 · HITO 1: sólo se cuenta lo que ESTE docente puede ver —el catálogo
     // y su propio banco—; contar el banco privado de otros delataría su tamaño.
     prisma.ejercicio.count({ where: { AND: [{ validado: true }, dondeEjerciciosVisibles(quien)] } }),

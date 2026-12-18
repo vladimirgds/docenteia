@@ -136,6 +136,13 @@ try {
   // 0. Sin colegio elegido: se ve toda la plataforma.
   await pagina.goto(`${BASE}/admin`, { waitUntil: "networkidle" });
   check("sin elegir: la barra dice «todos los colegios»", (await barra().innerText()).includes("todos los colegios"));
+  // Pedido de Virrey: el menú de pestañas no muestra barra de desplazamiento
+  // horizontal; si no cabe, las pestañas pasan a otra línea.
+  const menu = await pagina.evaluate(() => {
+    const d = document.querySelector("nav.border-b > div");
+    return { desborda: d.scrollWidth > d.clientWidth, overflowX: getComputedStyle(d).overflowX };
+  });
+  check("el menú no tiene barra de desplazamiento horizontal", !menu.desborda && menu.overflowX === "visible", JSON.stringify(menu));
 
   // 1. Clic en el colegio Norte, desde «Colegios».
   await pagina.goto(`${BASE}/admin/colegios`, { waitUntil: "networkidle" });

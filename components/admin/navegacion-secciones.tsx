@@ -34,12 +34,14 @@ const SECCIONES = [
   { href: "/director", titulo: "Panel Directivo" },
 ];
 
+// Sin barra de desplazamiento horizontal: si las pestañas no caben en una
+// línea, pasan a la siguiente (pedido de Virrey, 2026-12-17).
 export function NavegacionAdminSecciones() {
   const ruta = usePathname();
 
   return (
     <nav className="border-b bg-muted/30">
-      <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-6">
+      <div className="mx-auto flex max-w-6xl flex-wrap px-4 sm:px-6">
         {SECCIONES.map((s) => {
           const activa = s.exacta ? ruta === s.href : ruta.startsWith(s.href);
           return (
@@ -48,7 +50,7 @@ export function NavegacionAdminSecciones() {
               href={s.href}
               aria-current={activa ? "page" : undefined}
               className={cn(
-                "-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors",
+                "-mb-px whitespace-nowrap border-b-2 px-2.5 py-3 text-sm font-medium transition-colors",
                 activa
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",

@@ -291,7 +291,13 @@ check("el SUPERADMIN no tiene banco propio al que copiar → 403", (await admin(
 const copiaEditada = await B.api(`/api/docente/ejercicios/${copia.id}`, { method: "PATCH", body: JSON.stringify({ pistas: ["Pista de B"] }) });
 check("B edita SU copia", copiaEditada.status === 200);
 check("…y el original del catálogo NO cambió de pistas", (await prisma.ejercicio.findUnique({ where: { id: origenCatalogo.id }, select: { pistas: true } }))?.pistas?.[0] !== "Pista de B");
-check("B no puede editar el original del catálogo (404)", (await B.api(`/api/docente/ejercicios/${origenCatalogo.id}`, { method: "PATCH", body: JSON.stringify({ pistas: ["x"] }) })).status === 404);
+// T22 · bloque E (Copy-on-Write, IC §C): B ya no recibe 404 al editar el
+// original del catálogo: su cambio se guarda como la versión de SU colegio y el
+// original sigue igual para todos los demás.
+const rVersionB = await B.api(`/api/docente/ejercicios/${origenCatalogo.id}`, { method: "PATCH", body: JSON.stringify({ pistas: ["x", "y", "z"] }) });
+const versionB = (await json(rVersionB)).ejercicio;
+check("B edita el original del catálogo → se guarda como la versión de su colegio", rVersionB.status === 200 && versionB?.id !== origenCatalogo.id && versionB?.origenMaestroId === origenCatalogo.id, `HTTP ${rVersionB.status}`);
+check("…y el original del catálogo NO cambia", (await prisma.ejercicio.findUnique({ where: { id: origenCatalogo.id }, select: { pistas: true, institucionId: true } }))?.pistas?.[0] !== "x");
 
 // ── G. Tareas con el banco privado ───────────────────────────────────────────
 console.log("\n · G. Tareas con el banco privado");
@@ -316,8 +322,12 @@ const rTareaA = await A.api("/api/docente/tareas", { method: "POST", body: cuerp
 check("A asigna una tarea con SU banco privado", rTareaA.status === 201, `HTTP ${rTareaA.status} · ${JSON.stringify(await json(rTareaA)).slice(0, 160)}`);
 const rTareaB = await B.api("/api/docente/tareas", { method: "POST", body: cuerpoTarea(aulaB?.id, [ejA.id]) });
 check("B NO puede citar el id del banco privado de A en una tarea (400)", rTareaB.status === 400, `HTTP ${rTareaB.status}`);
-const rTareaBcopia = await B.api("/api/docente/tareas", { method: "POST", body: cuerpoTarea(aulaB?.id, [origenCatalogo.id]) });
-check("B sí puede asignar con ejercicios del catálogo", rTareaBcopia.status === 201, `HTTP ${rTareaBcopia.status}`);
+// Bloque E: en el colegio de B el original quedó sustituido por su versión,
+// así que B asigna su versión del colegio (el original ya no existe para él).
+const rTareaBcopia = await B.api("/api/docente/tareas", { method: "POST", body: cuerpoTarea(aulaB?.id, [versionB?.id]) });
+check("B sí puede asignar con ejercicios del catálogo (la versión de su colegio)", rTareaBcopia.status === 201, `HTTP ${rTareaBcopia.status}`);
+const rTareaBoriginal = await B.api("/api/docente/tareas", { method: "POST", body: cuerpoTarea(aulaB?.id, [origenCatalogo.id]) });
+check("…y el original que su colegio sustituyó ya no se le ofrece (400)", rTareaBoriginal.status === 400, `HTTP ${rTareaBoriginal.status}`);
 
 // ── G2. Borrar un tema no destruye el banco privado de otros ────────────────
 console.log("\n · G2. Borrar un tema con ejercicios privados de otro docente");

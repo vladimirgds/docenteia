@@ -34,7 +34,7 @@ export default async function PaginaProcedimientos() {
 
   const [temas, procedimientos] = await Promise.all([
     prisma.nodoConocimiento.findMany({
-      where: { estado: { not: "ARCHIVADO" }, ...(clausula ? { OR: clausula } : {}) },
+      where: { estado: { not: "ARCHIVADO" }, origenMaestroId: null, ...(clausula ? { OR: clausula } : {}) },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: { id: true, titulo: true, motor: true },
       take: 500,

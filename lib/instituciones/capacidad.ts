@@ -1,5 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
+import { admiteMatriculas, estadoLicencia, fechaLegible, type Licencia } from "./licencia.ts";
+
 /**
  * CAPACIDAD DEL COLEGIO (T11 — IC §D «Control de Licencias»: «validando no
  * exceder max_alumnos»).
@@ -66,6 +68,22 @@ export class CupoAgotadoError extends Error {
   }
 }
 
+/**
+ * T22: la licencia del colegio venció (`fecha_expiracion`, ver licencia.ts):
+ * no se admiten matrículas ni alumnos nuevos. Extiende `CupoAgotadoError` para
+ * que las cinco vías de matrícula, que ya lo capturan, respondan igual (409).
+ */
+export class LicenciaVencidaError extends CupoAgotadoError {
+  constructor(
+    institucion: string,
+    evaluacion: EvaluacionCupo,
+    readonly licencia: Licencia,
+  ) {
+    super(institucion, evaluacion);
+    this.name = "LicenciaVencidaError";
+  }
+}
+
 export class ColegioInexistenteError extends Error {
   constructor() {
     super("institucion_inexistente");
@@ -93,6 +111,13 @@ export function esPlazoDeTransaccionAgotado(e: unknown): boolean {
  */
 export function cuerpoCupoAgotado(e: CupoAgotadoError) {
   const { maximo, ocupadas, solicitadas, disponibles } = e.evaluacion;
+  if (e instanceof LicenciaVencidaError) {
+    return {
+      error: `La licencia de ${e.institucion} venció el ${fechaLegible(e.licencia.vence!)}: no se admiten alumnos ni matrículas nuevas hasta que se renueve. No se matriculó a nadie.`,
+      codigo: "licencia_vencida",
+      capacidad: { maximo, ocupadas, disponibles, solicitadas },
+    } as const;
+  }
   const mensaje =
     maximo === 0
       ? `${e.institucion} no tiene plazas de alumno contratadas (límite 0). No se matriculó a nadie.`
@@ -105,7 +130,10 @@ export function cuerpoCupoAgotado(e: CupoAgotadoError) {
 }
 
 /** Versión para el ALUMNO que se une con un código: sin cifras del colegio. */
-export function cuerpoCupoAgotadoAlumno() {
+export function cuerpoCupoAgotadoAlumno(e?: CupoAgotadoError) {
+  if (e instanceof LicenciaVencidaError) {
+    return { error: "Esta aula no admite alumnos nuevos por ahora: la licencia del colegio venció. Avisa a tu profesor.", codigo: "licencia_vencida" } as const;
+  }
   return {
     error: "Esta aula no admite más alumnos por ahora: el colegio no tiene plazas libres. Avisa a tu profesor.",
     codigo: "capacidad_excedida",
@@ -127,11 +155,14 @@ export async function contarAlumnosDelColegio(tx: Pick<Tx, "$queryRaw">, institu
  * Bloquea la fila del colegio hasta el final de la transacción y devuelve su
  * nombre y su tope. Lanza si el colegio no existe.
  */
-export async function bloquearColegio(tx: Tx, institucionId: string): Promise<{ nombre: string; maxAlumnos: number | null }> {
-  const filas = await tx.$queryRaw<{ nombre: string; max_alumnos: number | null }[]>`
-    SELECT "nombre", "max_alumnos" FROM "instituciones" WHERE "id" = ${institucionId} FOR UPDATE`;
+export async function bloquearColegio(
+  tx: Tx,
+  institucionId: string,
+): Promise<{ nombre: string; maxAlumnos: number | null; fechaExpiracion: Date | null }> {
+  const filas = await tx.$queryRaw<{ nombre: string; max_alumnos: number | null; fecha_expiracion: Date | null }[]>`
+    SELECT "nombre", "max_alumnos", "fecha_expiracion" FROM "instituciones" WHERE "id" = ${institucionId} FOR UPDATE`;
   if (filas.length === 0) throw new ColegioInexistenteError();
-  return { nombre: filas[0].nombre, maxAlumnos: filas[0].max_alumnos };
+  return { nombre: filas[0].nombre, maxAlumnos: filas[0].max_alumnos, fechaExpiracion: filas[0].fecha_expiracion };
 }
 
 /**
@@ -163,6 +194,9 @@ export async function reservarCupo(
   }
 
   const evaluacion = evaluarCupo(colegio.maxAlumnos, ocupadas, nuevasCuentas + candidatos.length - yaDelColegio);
+  // T22: con la licencia vencida no entra nadie nuevo, haya plazas o no.
+  const licencia = estadoLicencia(colegio.fechaExpiracion);
+  if (evaluacion.solicitadas > 0 && !admiteMatriculas(licencia)) throw new LicenciaVencidaError(colegio.nombre, evaluacion, licencia);
   if (!evaluacion.cabe) throw new CupoAgotadoError(colegio.nombre, evaluacion);
   return evaluacion;
 }

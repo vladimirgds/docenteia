@@ -119,7 +119,7 @@ export async function POST(req: Request) {
       { status: 201 },
     );
   } catch (e) {
-    if (e instanceof CupoAgotadoError) return NextResponse.json(cuerpoCupoAgotadoAlumno(), { status: 409 });
+    if (e instanceof CupoAgotadoError) return NextResponse.json(cuerpoCupoAgotadoAlumno(e), { status: 409 });
     if (esPlazoDeTransaccionAgotado(e)) {
       return NextResponse.json({ error: MENSAJE_PLAZO_AGOTADO, codigo: "tiempo_agotado" }, { status: 503 });
     }

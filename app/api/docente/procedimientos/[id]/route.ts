@@ -14,6 +14,7 @@ import {
 } from "@/lib/docente/api";
 import { puedeEscribirEjercicio, puedeLeerEjercicio } from "@/lib/docente/bancos";
 import { editaPublicado, esContenidoImportado, importadoPublicado } from "@/lib/docente/importado";
+import { clonProcedimiento, clonaPara } from "@/lib/docente/copia-escritura";
 import {
   leerPasos,
   procedimientoActualizacionSchema,
@@ -65,10 +66,21 @@ export async function PATCH(req: Request, { params }: Contexto) {
 
   try {
     const actual = await prisma.procedimiento.findUnique({ where: { id } });
+    if (!actual) return noEncontrado("El procedimiento");
+    // COPY-ON-WRITE (bloque E, T22): ver la ruta de ejercicios. Editar un
+    // ejemplo del catálogo BASE guarda la versión de SU colegio.
+    const colegioClon = clonaPara(quien, actual);
+    if (colegioClon) {
+      if (datos.nodoId !== undefined && datos.nodoId !== actual.nodoId) {
+        return conflicto("La versión de tu colegio queda en el mismo tema que el original: no se puede mover de tema.");
+      }
+      if (datos.estado === "ARCHIVADO") return conflicto("Un ejemplo del catálogo de la plataforma no se archiva desde un colegio.");
+    }
     // 404, no 403: el procedimiento privado de otro docente no existe para ti.
-    if (!actual || !puedeEscribirEjercicio(quien, actual)) return noEncontrado("El procedimiento");
+    if (!colegioClon && !puedeEscribirEjercicio(quien, actual)) return noEncontrado("El procedimiento");
+    const esClon = Boolean(colegioClon || actual.origenMaestroId);
     // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
-    if (esContenidoImportado(actual) && editaPublicado(actual.estado, datos, ["estado", "confirmarSinVerificar"])) {
+    if (!esClon && esContenidoImportado(actual) && editaPublicado(actual.estado, datos, ["estado", "confirmarSinVerificar"])) {
       return importadoPublicado("procedimiento");
     }
     // Ronda 6: sólo imágenes subidas aquí; las que ya tenía se aceptan siempre.
@@ -78,7 +90,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
 
     // El tema (y con él el motor) puede cambiar; se vuelve a leer y a comprobar.
     let motor = actual.motor;
-    let institucionId = actual.institucionId;
+    let institucionId = colegioClon ?? actual.institucionId;
     const nodoId = datos.nodoId ?? actual.nodoId;
     if (datos.nodoId && datos.nodoId !== actual.nodoId) {
       const tema = await prisma.nodoConocimiento.findUnique({
@@ -145,8 +157,12 @@ export async function PATCH(req: Request, { params }: Contexto) {
       }
     }
 
-    const actualizado = await prisma.procedimiento.update({
-      where: { id },
+    // Copy-on-Write: el cambio va a la versión del colegio (creada aquí si no
+    // existía), nunca al original del catálogo.
+    const actualizado = await prisma.$transaction(async (tx) => {
+      const destino = colegioClon ? await clonProcedimiento(tx, actual, colegioClon, quien.usuarioId) : actual;
+      return tx.procedimiento.update({
+      where: { id: destino.id },
       data: {
         nodoId,
         motor,
@@ -167,6 +183,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
           : {}),
       },
       select: SELECCION_PROCEDIMIENTO,
+      });
     });
 
     if (publica) {
@@ -175,7 +192,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
           usuarioId: quien.usuarioId,
           accion: "PROCEDIMIENTO_PUBLICADO",
           entidad: "Procedimiento",
-          entidadId: id,
+          entidadId: actualizado.id,
           datosNuevos: { verificado: informe.verificado, origen: actual.origen },
         },
       });

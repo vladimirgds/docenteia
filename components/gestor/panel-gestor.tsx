@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
-import { GraduationCap, School, Upload, Users } from "lucide-react";
+import { GraduationCap, Palette, School, Upload, Users } from "lucide-react";
+
+import { EditorMarca } from "@/components/colegio/editor-marca";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +16,7 @@ import { pedir } from "@/lib/docente/cliente";
 import type { ResumenGestor } from "@/lib/gestor/servidor";
 import { cn } from "@/lib/utils";
 
-type Pestana = "aulas" | "docentes" | "alumnos";
+type Pestana = "aulas" | "docentes" | "alumnos" | "marca";
 type Aviso = { tono: "ok" | "mal"; texto: string } | null;
 
 interface ResultadoImportacion {
@@ -65,10 +67,11 @@ export function PanelGestor({ inicial }: { inicial: ResumenGestor }) {
     });
 
   const aulasActivas = datos.aulas.filter((a) => a.activa);
-  const pestanas: { clave: Pestana; titulo: string; icono: typeof School; n: number }[] = [
+  const pestanas: { clave: Pestana; titulo: string; icono: typeof School; n?: number }[] = [
     { clave: "aulas", titulo: "Aulas", icono: School, n: datos.aulas.length },
     { clave: "docentes", titulo: "Docentes", icono: Users, n: datos.docentes.length },
     { clave: "alumnos", titulo: "Alumnos", icono: GraduationCap, n: datos.estudiantes.length },
+    { clave: "marca", titulo: "Colores", icono: Palette },
   ];
 
   return (
@@ -112,7 +115,7 @@ export function PanelGestor({ inicial }: { inicial: ResumenGestor }) {
           >
             <p.icono className="h-4 w-4" />
             {p.titulo}
-            <span className="rounded-full bg-muted px-2 text-xs">{p.n}</span>
+            {p.n !== undefined && <span className="rounded-full bg-muted px-2 text-xs">{p.n}</span>}
           </button>
         ))}
       </div>
@@ -131,6 +134,19 @@ export function PanelGestor({ inicial }: { inicial: ResumenGestor }) {
       {pestana === "docentes" && <PestanaDocentes datos={datos} pendiente={pendiente} ejecutar={ejecutar} />}
       {pestana === "alumnos" && (
         <PestanaAlumnos datos={datos} aulasActivas={aulasActivas} pendiente={pendiente} ejecutar={ejecutar} setAviso={setAviso} recargar={recargar} />
+      )}
+      {pestana === "marca" && datos.colegio && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Colores de {datos.colegio.nombre}</CardTitle>
+            <CardDescription>
+              Los colores que verán los docentes y alumnos del colegio. Se pueden sacar del logo; todos cumplen el contraste mínimo de lectura (WCAG AA).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <EditorMarca colegio={datos.colegio} alGuardar={async (a) => { setAviso(a); if (a.tono === "ok") await recargar(); }} />
+          </CardContent>
+        </Card>
       )}
     </div>
   );
@@ -284,7 +300,7 @@ function PestanaAulas({ datos, pendiente, ejecutar }: { datos: ResumenGestor; pe
 
 // ── Docentes ─────────────────────────────────────────────────────────────────
 function PestanaDocentes({ datos, pendiente, ejecutar }: { datos: ResumenGestor; pendiente: boolean; ejecutar: Ejecutar }) {
-  const vacio = { nombre: "", email: "", password: "" };
+  const vacio = { nombre: "", email: "", dni: "", password: "" };
   const [nuevo, setNuevo] = useState(vacio);
   return (
     <div className="space-y-4">
@@ -295,7 +311,7 @@ function PestanaDocentes({ datos, pendiente, ejecutar }: { datos: ResumenGestor;
         </CardHeader>
         <CardContent>
           <form
-            className="grid gap-3 sm:grid-cols-[1.4fr_1.6fr_1.2fr_auto] sm:items-end"
+            className="grid gap-3 sm:grid-cols-[1.4fr_1.6fr_0.9fr_1.2fr_auto] sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
               ejecutar(() => pedir("/api/gestor/docentes", { metodo: "POST", cuerpo: nuevo }), `Docente ${nuevo.nombre} registrado.`, () => setNuevo(vacio));
@@ -308,6 +324,10 @@ function PestanaDocentes({ datos, pendiente, ejecutar }: { datos: ResumenGestor;
             <div className="space-y-1">
               <Label htmlFor="docente-email">Correo</Label>
               <Input id="docente-email" type="email" value={nuevo.email} onChange={(e) => setNuevo({ ...nuevo, email: e.target.value })} required />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="docente-dni">DNI (opcional)</Label>
+              <Input id="docente-dni" inputMode="numeric" maxLength={8} placeholder="8 dígitos" value={nuevo.dni} onChange={(e) => setNuevo({ ...nuevo, dni: e.target.value.replace(/\D/g, "") })} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="docente-password">Contraseña (mín. 8)</Label>
@@ -335,7 +355,7 @@ function PestanaDocentes({ datos, pendiente, ejecutar }: { datos: ResumenGestor;
                 {datos.docentes.map((d) => (
                   <tr key={d.id} className="border-t">
                     <td className="py-2 font-medium">{d.nombre}</td>
-                    <td className="py-2 text-muted-foreground">{d.email}</td>
+                    <td className="py-2 text-muted-foreground">{d.email}{d.dni && <span className="block text-xs">DNI {d.dni}</span>}</td>
                     <td className="py-2 tabular-nums">{d.aulas}</td>
                     <td className="py-2 text-right">
                       <EstadoCuenta id={d.id} nombre={d.nombre} activo={d.activo} pendiente={pendiente} ejecutar={ejecutar} />
@@ -385,7 +405,7 @@ function PestanaAlumnos({
   setAviso: (a: Aviso) => void;
   recargar: () => Promise<void>;
 }) {
-  const vacio = { nombre: "", email: "", password: "", aulaId: aulasActivas[0]?.id ?? "" };
+  const vacio = { nombre: "", email: "", dni: "", password: "", aulaId: aulasActivas[0]?.id ?? "" };
   const [nuevo, setNuevo] = useState(vacio);
   const [existente, setExistente] = useState({ email: "", aulaId: aulasActivas[0]?.id ?? "" });
   const [filtroAula, setFiltroAula] = useState("");
@@ -394,7 +414,7 @@ function PestanaAlumnos({
   const alumnos = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return datos.estudiantes.filter(
-      (a) => (!filtroAula || a.aulas.some((x) => x.id === filtroAula)) && (!q || a.nombre.toLowerCase().includes(q) || a.email.includes(q)),
+      (a) => (!filtroAula || a.aulas.some((x) => x.id === filtroAula)) && (!q || a.nombre.toLowerCase().includes(q) || a.email.includes(q) || (a.dni ?? "").startsWith(q)),
     );
   }, [datos.estudiantes, filtroAula, busqueda]);
 
@@ -433,6 +453,10 @@ function PestanaAlumnos({
               <div className="space-y-1">
                 <Label htmlFor="alumno-email">Correo</Label>
                 <Input id="alumno-email" type="email" value={nuevo.email} onChange={(e) => setNuevo({ ...nuevo, email: e.target.value })} required />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="alumno-dni">DNI (opcional)</Label>
+                <Input id="alumno-dni" inputMode="numeric" maxLength={8} placeholder="8 dígitos" value={nuevo.dni} onChange={(e) => setNuevo({ ...nuevo, dni: e.target.value.replace(/\D/g, "") })} />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="alumno-password">Contraseña (mín. 8)</Label>
@@ -506,7 +530,7 @@ function PestanaAlumnos({
                   {alumnos.map((a) => (
                     <tr key={a.id} className="border-t">
                       <td className="py-2 font-medium">{a.nombre}</td>
-                      <td className="py-2 text-muted-foreground">{a.email}</td>
+                      <td className="py-2 text-muted-foreground">{a.email}{a.dni && <span className="block text-xs">DNI {a.dni}</span>}</td>
                       <td className="py-2">{a.aulas.map((x) => x.nombre).join(", ")}</td>
                       <td className="py-2 text-right">
                         <EstadoCuenta id={a.id} nombre={a.nombre} activo={a.activo} pendiente={pendiente} ejecutar={ejecutar} />
@@ -561,7 +585,7 @@ function Importar({ aulasActivas, setAviso, recargar }: { aulasActivas: ResumenG
       <CardHeader>
         <CardTitle className="text-base">Importar alumnos (Excel o CSV)</CardTitle>
         <CardDescription>
-          Una fila por alumno: nombre, correo, contraseña (opcional: si falta, se genera una) y aula (opcional: código o nombre; si falta, va al aula elegida aquí).
+          Una fila por alumno: nombre, correo, DNI (opcional, 8 dígitos; con él también entra por DNI), contraseña (opcional: si falta, se genera una) y aula (opcional: código o nombre; si falta, va al aula elegida aquí).
           Acepta Excel (.xlsx, primera hoja) o CSV. El grado del alumno es el del aula.
         </CardDescription>
       </CardHeader>

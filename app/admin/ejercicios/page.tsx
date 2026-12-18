@@ -38,7 +38,7 @@ export default async function PaginaEjerciciosAdmin() {
 
   const [temas, ejercicios] = await Promise.all([
     prisma.nodoConocimiento.findMany({
-      where: { estado: { not: "ARCHIVADO" } },
+      where: { estado: { not: "ARCHIVADO" }, origenMaestroId: null },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: {
         id: true,

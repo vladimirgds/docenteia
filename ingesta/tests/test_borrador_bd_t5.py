@@ -68,9 +68,17 @@ def _cuerpo(sql: str) -> str:
 def test_el_borrador_esta_adoptado_una_sola_vez_y_sin_cambios():
     assert BORRADOR.exists() and DIFF.exists() and MIGRACION_A.exists()
     assert MIGRACIONES not in BORRADOR.parents
-    # Es la última migración y la única que crea las tablas nuevas.
+    # Es la única que crea las tablas nuevas. Después sólo pueden venir las
+    # migraciones de los bloques B–E aprobados (T22, 17-12-2026), nombradas aquí
+    # una por una: cualquier otra posterior hace fallar la prueba.
     carpetas = sorted(p.name for p in MIGRACIONES.iterdir() if p.is_dir() and p.name[:1].isdigit())
-    assert carpetas[-1] == MIGRACION_A.parent.name, carpetas[-3:]
+    posteriores = carpetas[carpetas.index(MIGRACION_A.parent.name) + 1 :]
+    assert posteriores == [
+        "20261218100000_usuarios_dni",
+        "20261218110000_instituciones_marca",
+        "20261218120000_institucion_temas",
+        "20261218130000_copy_on_write",
+    ], posteriores
     for archivo in MIGRACIONES.glob("*/migration.sql"):
         if archivo == MIGRACION_A:
             continue

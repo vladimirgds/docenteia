@@ -13,6 +13,7 @@ import {
 } from "@/lib/docente/api";
 import { puedeEscribirEjercicio } from "@/lib/docente/bancos";
 import { editaPublicado, esContenidoImportado, importadoPublicado } from "@/lib/docente/importado";
+import { clonEjercicio, clonaPara } from "@/lib/docente/copia-escritura";
 import { cambioDeContenido } from "@/lib/docente/calificacion";
 import { OPCIONES_TX } from "@/lib/docente/evaluacion-servidor";
 import { ejercicioActualizacionSchema, type Motor } from "@/lib/docente/curriculo";
@@ -45,14 +46,30 @@ export async function PATCH(req: Request, { params }: Contexto) {
   try {
     const actual = await prisma.ejercicio.findUnique({ where: { id } });
     if (!actual) return noEncontrado("El ejercicio");
+    // COPY-ON-WRITE (bloque E, T22): un docente que edita un ejercicio del
+    // catálogo BASE no lo cambia para todos: se guarda como la versión de SU
+    // colegio (un clon), que sustituye al original sólo allí. Ver
+    // lib/docente/copia-escritura.ts.
+    const colegioClon = clonaPara(permiso.quien, actual);
+    if (colegioClon) {
+      if (datos.nodoId !== undefined && datos.nodoId !== actual.nodoId) {
+        return conflicto("La versión de tu colegio queda en el mismo tema que el original: no se puede mover de tema.");
+      }
+      if (datos.estado === "ARCHIVADO") {
+        return conflicto("Un ejercicio del catálogo de la plataforma no se archiva desde un colegio.");
+      }
+    }
     // Aislamiento curricular (HITO 4) y bancos privados (PMV 3 · HITO 1): 404,
     // no 403 —igual que en materias y temas—. Un ejercicio del banco privado de
     // OTRO docente responde exactamente igual que uno que no existe.
-    if (!puedeEscribirEjercicio(permiso.quien, actual)) {
+    if (!colegioClon && !puedeEscribirEjercicio(permiso.quien, actual)) {
       return noEncontrado("El ejercicio");
     }
-    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
-    if (esContenidoImportado(actual) && editaPublicado(actual.estado, datos)) {
+    const esClon = Boolean(colegioClon || actual.origenMaestroId);
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver
+    // lib/docente/importado.ts). La versión de un colegio (Copy-on-Write) es
+    // precisamente el camino para adaptarlo.
+    if (!esClon && esContenidoImportado(actual) && editaPublicado(actual.estado, datos)) {
       return importadoPublicado("ejercicio");
     }
     if (datos.imagenUrl && datos.imagenUrl !== actual.imagenUrl && !imagenPropia(datos.imagenUrl)) {
@@ -63,7 +80,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
     // Si el ejercicio cambia de tema, cambia de motor con él.
     const nodoId = datos.nodoId ?? actual.nodoId;
     let motor = actual.motor as Motor | null;
-    let institucionId = actual.institucionId;
+    let institucionId = colegioClon ?? actual.institucionId;
     // El alcance curricular vuelve a leerse del tema en cada edición: si el
     // tema cambió de etapa, sus ejercicios la siguen.
     let alcance: { etapa: typeof actual.etapa; cursoMin: number | null } = {
@@ -81,15 +98,17 @@ export async function PATCH(req: Request, { params }: Contexto) {
       // forma de fuga, y dejarlo en un tema que ya no es tuyo, también.
       // En el banco PRIVADO basta con poder leer el tema destino; en el
       // catálogo, con poder escribirlo (la misma regla que al crear).
+      // La versión de un colegio (clon) se queda en el tema del catálogo de su
+      // original y sigue siendo del colegio: basta con poder leer el tema.
       const temaPermitido =
-        actual.ambito === "DOCENTE"
+        actual.ambito === "DOCENTE" || esClon
           ? puedeLeerDeInstitucion(permiso.quien, tema.institucionId)
           : puedeEscribirEnInstitucion(permiso.quien, tema.institucionId);
       if (!temaPermitido) {
         return noEncontrado("El tema");
       }
       motor = tema.motor as Motor | null;
-      institucionId = tema.institucionId;
+      if (!esClon) institucionId = tema.institucionId;
 
       // Si la petición trae alcance propio se valida contra el tema; si no lo
       // trae, se conserva el que ya tuviera el ejercicio (que puede ser nulo,
@@ -175,6 +194,9 @@ export async function PATCH(req: Request, { params }: Contexto) {
     }
 
     const ejercicio = await prisma.$transaction(async (tx) => {
+    // Copy-on-Write: el cambio se escribe en la versión del colegio (que se
+    // crea aquí si aún no existe), nunca en el original del catálogo.
+    const destino = colegioClon ? await clonEjercicio(tx, actual, colegioClon, permiso.quien.usuarioId) : actual;
     // VERSIONES (PMV 3 · HITO 1): si cambia el CONTENIDO (enunciado, respuesta o
     // pistas) la versión sube y la que se reemplaza queda en el historial. Las
     // tareas ya asignadas no se enteran: llevan su copia congelada.
@@ -188,8 +210,8 @@ export async function PATCH(req: Request, { params }: Contexto) {
     if (subeVersion) {
       await tx.ejercicioVersion.create({
         data: {
-          ejercicioId: id,
-          version: actual.version,
+          ejercicioId: destino.id,
+          version: destino.version,
           enunciado: actual.enunciado,
           respuestaCorrecta: actual.respuestaCorrecta,
           pasos: actual.pasos as Prisma.InputJsonValue,
@@ -200,7 +222,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
       });
     }
     return tx.ejercicio.update({
-      where: { id },
+      where: { id: destino.id },
       data: {
         ...(subeVersion ? { version: { increment: 1 } } : {}),
         ...(datos.nodoId !== undefined ? { nodoId: datos.nodoId } : {}),

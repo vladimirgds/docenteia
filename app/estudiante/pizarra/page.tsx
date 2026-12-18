@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { ETIQUETA_TIPO, type TipoProcedimiento } from "@/lib/docente/procedimientos";
 import { dondeProcedimientosDelAlumno } from "@/lib/docente/procedimientos-servidor";
 import { idsDelSubarbol } from "@/lib/leccion/disponibles";
+import { temasDesactivadosParaAlumno } from "@/lib/colegio/unidades";
 
 export const metadata: Metadata = { title: "Explicaciones · MentorIA Math" };
 export const dynamic = "force-dynamic";
@@ -25,9 +26,12 @@ export default async function PaginaExplicaciones({ searchParams }: { searchPara
     ? await prisma.nodoConocimiento.findFirst({ where: { id: temaId, estado: "PUBLICADO" }, select: { id: true, titulo: true } })
     : null;
   const delTema = tema ? { nodoId: { in: await idsDelSubarbol(tema.id) } } : {};
+  // Bloque D (T22): sin las explicaciones de los temas que su colegio desactivó.
+  const desactivados = sesion?.user?.id ? [...(await temasDesactivadosParaAlumno(sesion.user.id))] : [];
+  const activos = desactivados.length ? { NOT: { nodoId: { in: desactivados } } } : {};
   const lista = sesion?.user?.id
     ? await prisma.procedimiento.findMany({
-        where: { AND: [dondeProcedimientosDelAlumno(sesion.user.id), delTema] },
+        where: { AND: [dondeProcedimientosDelAlumno(sesion.user.id), delTema, activos] },
         orderBy: { actualizadoEn: "desc" },
         take: 100,
         select: { id: true, tipo: true, titulo: true, descripcion: true, nodo: { select: { titulo: true } } },

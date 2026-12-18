@@ -6,6 +6,7 @@ import { conflicto, fallo, leerCuerpo, noEncontrado } from "@/lib/docente/api";
 import { aulaDelColegio, exigirGestor } from "@/lib/gestor/api";
 import { crearEstudianteGestorSchema } from "@/lib/gestor/esquemas";
 import { cifrar, crearAlumno, matricularEnAula } from "@/lib/gestor/servidor";
+import { MENSAJE_DNI_REPETIDO, choqueEsDeDni } from "@/lib/usuarios/dni";
 import { CupoAgotadoError, MENSAJE_PLAZO_AGOTADO, cuerpoCupoAgotado, esPlazoDeTransaccionAgotado, reservarCupo } from "@/lib/instituciones/capacidad";
 
 export const runtime = "nodejs";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
     const alumno = await prisma.$transaction(async (tx) => {
       // T11: la plaza se reserva con el colegio bloqueado, antes de escribir.
       await reservarCupo(tx, permiso.quien.institucionId, { nuevasCuentas: 1 });
-      const creado = await crearAlumno(tx, { nombre: d.nombre, email: d.email, passwordHash }, aula, permiso.quien.usuarioId);
+      const creado = await crearAlumno(tx, { nombre: d.nombre, email: d.email, dni: d.dni ?? null, passwordHash }, aula, permiso.quien.usuarioId);
       await matricularEnAula(tx, creado.id, aula, permiso.quien.usuarioId);
       return creado;
     });
@@ -39,6 +40,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: MENSAJE_PLAZO_AGOTADO, codigo: "tiempo_agotado" }, { status: 503 });
     }
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      if (choqueEsDeDni(e)) return NextResponse.json({ error: MENSAJE_DNI_REPETIDO }, { status: 409 });
       return NextResponse.json(
         { error: "Ya existe una cuenta con ese correo. Si es un alumno, usa «Matricular alumno existente»." },
         { status: 409 },

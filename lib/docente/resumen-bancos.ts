@@ -45,7 +45,7 @@ export async function resumenDeBancos(quien: Autorizacion): Promise<ResumenBanco
 
   const [temas, catalogo, propios] = await Promise.all([
     prisma.nodoConocimiento.findMany({
-      where: { estado: "PUBLICADO", ...(clausula ? { OR: clausula } : {}) },
+      where: { estado: "PUBLICADO", origenMaestroId: null, ...(clausula ? { OR: clausula } : {}) },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: {
         id: true,

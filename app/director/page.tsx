@@ -81,7 +81,10 @@ export default async function PaginaDirector() {
             <h1 className="text-3xl font-bold tracking-tight">Panel institucional</h1>
             <p className="text-muted-foreground">{institucion?.nombre ?? "Tu colegio"}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <Link href="/director/colegio" data-testid="configurar-colegio">Configurar colegio</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <a href="/api/director/exportar/pdf">Descargar PDF</a>
             </Button>

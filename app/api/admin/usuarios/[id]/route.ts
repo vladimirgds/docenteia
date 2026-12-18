@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { exigirSuperadmin } from "@/lib/admin/api";
 import { conflicto, fallo, leerCuerpo, noEncontrado } from "@/lib/docente/api";
 import { patchUsuarioSchema, rolUsaInstitucion } from "@/lib/admin/usuarios";
+import { MENSAJE_DNI_REPETIDO, choqueEsDeDni } from "@/lib/usuarios/dni";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,14 +37,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
   }
 
-  if (datos.activo === undefined && datos.rol === undefined && datos.institucionId === undefined) {
+  if (datos.activo === undefined && datos.rol === undefined && datos.institucionId === undefined && datos.dni === undefined) {
     return conflicto("No se pidió ningún cambio.");
   }
 
   try {
     const actual = await prisma.usuario.findUnique({
       where: { id },
-      select: { id: true, rol: true, activo: true, institucionId: true },
+      select: { id: true, rol: true, activo: true, institucionId: true, dni: true },
     });
     if (!actual) return noEncontrado("Ese usuario");
 
@@ -86,6 +87,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         datosNuevos: { activo: datos.activo },
       });
     }
+    if (datos.dni !== undefined && datos.dni !== actual.dni) {
+      cambios.push({ accion: "DNI_MODIFICADO", datosPrevios: { dni: actual.dni }, datosNuevos: { dni: datos.dni } });
+    }
     if (institucionIdFinal !== actual.institucionId) {
       cambios.push({
         accion: institucionIdFinal ? "INSTITUCION_VINCULADA" : "INSTITUCION_DESVINCULADA",
@@ -103,6 +107,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         data: {
           ...(datos.activo !== undefined ? { activo: datos.activo } : {}),
           ...(datos.rol !== undefined ? { rol: datos.rol } : {}),
+          ...(datos.dni !== undefined ? { dni: datos.dni } : {}),
           ...(datos.institucionId !== undefined
             ? { institucionId: datos.institucionId }
             : !rolUsaInstitucion(rolResultante) && actual.institucionId
@@ -113,6 +118,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           id: true,
           nombre: true,
           email: true,
+          dni: true,
           rol: true,
           activo: true,
           institucionId: true,
@@ -136,6 +142,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         id: usuario.id,
         nombre: usuario.nombre,
         email: usuario.email,
+        dni: usuario.dni,
         rol: usuario.rol,
         activo: usuario.activo,
         institucionId: usuario.institucionId,
@@ -143,6 +150,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       },
     });
   } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && choqueEsDeDni(e)) {
+      return conflicto(MENSAJE_DNI_REPETIDO);
+    }
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
       return noEncontrado("Ese usuario");
     }

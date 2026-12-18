@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { aulaSchema } from "../docente/aulas.ts";
 import { cursoValido } from "../curriculo/etapas.ts";
+import { FORMATO_DNI, dniOpcional } from "../usuarios/dni.ts";
 
 /**
  * GESTOR ACADÉMICO (observación del cliente): «que cada colegio pueda tener un
@@ -36,7 +37,7 @@ export const editarAulaGestorSchema = z
   .refine((d) => d.docenteId !== undefined || d.activa !== undefined, { message: "No hay nada que cambiar." });
 export type EntradaEditarAulaGestor = z.infer<typeof editarAulaGestorSchema>;
 
-export const crearDocenteGestorSchema = z.object({ nombre, email, password });
+export const crearDocenteGestorSchema = z.object({ nombre, email, password, dni: dniOpcional });
 export type EntradaCrearDocenteGestor = z.infer<typeof crearDocenteGestorSchema>;
 
 /**
@@ -48,6 +49,7 @@ export const crearEstudianteGestorSchema = z.object({
   nombre,
   email,
   password,
+  dni: dniOpcional,
   aulaId: z.string().trim().min(1, "Elige el aula del alumno."),
 });
 export type EntradaCrearEstudianteGestor = z.infer<typeof crearEstudianteGestorSchema>;
@@ -88,6 +90,8 @@ export interface FilaImportacion {
   nombre: string;
   email: string;
   password: string | null;
+  /** Bloque B (T22): DNI de 8 dígitos, opcional (columna «DNI»). */
+  dni: string | null;
   /** Código de acceso o nombre del aula; `null` = la elegida por defecto. */
   aula: string | null;
 }
@@ -115,6 +119,12 @@ const COLUMNAS: Record<string, keyof Omit<FilaImportacion, "linea">> = {
   código: "aula",
   "codigo de acceso": "aula",
   "código de acceso": "aula",
+  dni: "dni",
+  documento: "dni",
+  "nro dni": "dni",
+  "n° dni": "dni",
+  "numero de dni": "dni",
+  "número de dni": "dni",
 };
 
 /** Divide una línea CSV respetando comillas («"Pérez, Ana"»). */
@@ -181,6 +191,7 @@ export function leerTablaAlumnos(tabla: FilaTabla[]): { filas: FilaImportacion[]
   const filas: FilaImportacion[] = [];
   const errores: ErrorImportacion[] = [];
   const vistos = new Set<string>();
+  const vistosDni = new Set<string>();
   for (let i = inicio; i < conDatos.length; i++) {
     const { linea, celdas } = conDatos[i];
     const valor = (campo: keyof Omit<FilaImportacion, "linea">) => {
@@ -191,6 +202,7 @@ export function leerTablaAlumnos(tabla: FilaTabla[]): { filas: FilaImportacion[]
       nombre: valor("nombre"),
       email: valor("email").toLowerCase(),
       password: valor("password") || null,
+      dni: valor("dni") || null,
       aula: valor("aula") || null,
     };
     const n = nombre.safeParse(fila.nombre);
@@ -198,9 +210,12 @@ export function leerTablaAlumnos(tabla: FilaTabla[]): { filas: FilaImportacion[]
     if (!n.success) errores.push({ linea, error: `Nombre no válido («${fila.nombre}»).` });
     else if (!e.success) errores.push({ linea, error: `Correo no válido («${fila.email}»).` });
     else if (fila.password !== null && fila.password.length < 8) errores.push({ linea, error: "La contraseña debe tener al menos 8 caracteres." });
+    else if (fila.dni !== null && !FORMATO_DNI.test(fila.dni)) errores.push({ linea, error: `DNI no válido («${fila.dni}»): debe tener 8 dígitos.` });
     else if (vistos.has(fila.email)) errores.push({ linea, error: `El correo ${fila.email} se repite en el archivo.` });
+    else if (fila.dni !== null && vistosDni.has(fila.dni)) errores.push({ linea, error: `El DNI ${fila.dni} se repite en el archivo.` });
     else {
       vistos.add(fila.email);
+      if (fila.dni !== null) vistosDni.add(fila.dni);
       filas.push({ linea, ...fila, nombre: n.data, email: e.data });
     }
   }
