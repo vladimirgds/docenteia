@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { pedir } from "@/lib/docente/cliente";
+import { ConfirmarEliminacion } from "@/components/admin/confirmar-eliminacion";
 import { ETAPAS, etiquetaCurso } from "@/lib/curriculo/etapas";
 import { ROLES, ETIQUETA_ROL } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
@@ -81,6 +82,14 @@ const USA_INSTITUCION = new Set(["DOCENTE", "DIRECTOR", "GESTOR", "SUPERADMIN"])
  * listado filtrable por rol, activar/suspender, reasignar rol, vincular a
  * una institución.
  */
+/** Respuesta de GET /api/admin/usuarios/[id] (ver `analizarUsuario`). */
+interface AnalisisEliminarUsuario {
+  usuario: { activo: boolean };
+  conHistorial: boolean;
+  historialLegible: string[];
+  efectos: { matriculas: number; aulasComoTitular: number; contenidoCreado: number };
+}
+
 export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
   const [usuarios, setUsuarios] = useState<UsuarioVista[] | "cargando">("cargando");
   const [instituciones, setInstituciones] = useState<{ id: string; nombre: string }[]>([]);
@@ -165,6 +174,58 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
       us === "cargando" ? us : us.map((u) => (u.id === id ? { ...r.datos.usuario, matriculas: u.matriculas } : u)),
     );
     setAviso(null);
+  };
+
+  // ── Eliminar una cuenta (pedido de Virrey, 18-12-2026) ─────────────────
+  // Sin historial se borra; con historial, el servidor responde 409 y aquí se
+  // ofrece darla de baja (suspenderla), que conserva entregas y progreso. Ver
+  // la regla en `lib/admin/eliminacion.ts`.
+  const [eliminando, setEliminando] = useState<UsuarioVista | null>(null);
+  const [analisisEliminar, setAnalisisEliminar] = useState<AnalisisEliminarUsuario | null>(null);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
+  const [ocupadoEliminar, setOcupadoEliminar] = useState(false);
+
+  const abrirEliminar = async (u: UsuarioVista) => {
+    setEliminando(u);
+    setAnalisisEliminar(null);
+    setErrorEliminar(null);
+    const r = await pedir<AnalisisEliminarUsuario>(`/api/admin/usuarios/${u.id}`);
+    if (r.ok) setAnalisisEliminar(r.datos);
+    else setErrorEliminar(r.error);
+  };
+  const cerrarEliminar = () => {
+    setEliminando(null);
+    setAnalisisEliminar(null);
+    setErrorEliminar(null);
+  };
+  const eliminarUsuario = async (confirmacion: string) => {
+    if (!eliminando) return;
+    setOcupadoEliminar(true);
+    const r = await pedir<{ eliminado: { nombre: string } }>(`/api/admin/usuarios/${eliminando.id}`, {
+      metodo: "DELETE",
+      cuerpo: { confirmacion },
+    });
+    setOcupadoEliminar(false);
+    if (!r.ok) {
+      setErrorEliminar(r.error);
+      return;
+    }
+    const id = eliminando.id;
+    setUsuarios((us) => (us === "cargando" ? us : us.filter((x) => x.id !== id)));
+    setAviso({ tono: "ok", texto: `Se eliminó la cuenta de ${r.datos.eliminado.nombre}. Queda registrado en Auditoría.` });
+    cerrarEliminar();
+  };
+  const darDeBaja = async () => {
+    if (!eliminando) return;
+    const u = eliminando;
+    setOcupadoEliminar(true);
+    await actualizar(u.id, { activo: false });
+    setOcupadoEliminar(false);
+    cerrarEliminar();
+    setAviso({
+      tono: "ok",
+      texto: `${u.nombre} quedó dado de baja (cuenta suspendida): ya no puede entrar y su historial se conserva. Queda registrado en Auditoría.`,
+    });
   };
 
   // ── Matricular un alumno en un aula, desde la institución (requisito del ──
@@ -660,6 +721,9 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                 <th className="px-3 py-2">Rol</th>
                 <th className="px-3 py-2">Institución</th>
                 <th className="px-3 py-2">Acceso</th>
+                <th className="px-3 py-2">
+                  <span className="sr-only">Eliminar</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -798,12 +862,79 @@ export function GestorUsuarios({ miPropioId, colegio = null }: Props) {
                         {u.activo ? "Activo" : "Suspendido"}
                       </Button>
                     </td>
+                    <td className="px-3 py-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        disabled={esUnoMismo || guardando === u.id}
+                        title={esUnoMismo ? "No puedes eliminar tu propia cuenta." : `Eliminar la cuenta de ${u.nombre}`}
+                        data-testid="eliminar-usuario"
+                        onClick={() => void abrirEliminar(u)}
+                      >
+                        Eliminar
+                      </Button>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+      )}
+
+      {eliminando && (
+        <ConfirmarEliminacion
+          titulo={`Eliminar la cuenta de ${eliminando.nombre}`}
+          textoEsperado={eliminando.email}
+          etiquetaCampo={`Para confirmar, escribe el correo de la cuenta: ${eliminando.email}`}
+          ocupado={ocupadoEliminar}
+          error={errorEliminar}
+          bloqueo={
+            analisisEliminar?.conHistorial
+              ? `Esta cuenta tiene historial (${analisisEliminar.historialLegible.join(", ")}). Eliminarla lo borraría y dejaría huecos en los reportes del colegio, así que no se elimina. ${
+                  analisisEliminar.usuario.activo
+                    ? "Puedes darla de baja: ya no podrá entrar y su historial se conserva."
+                    : "Ya está dada de baja (suspendida): no puede entrar y su historial se conserva."
+                }`
+              : null
+          }
+          alternativa={
+            analisisEliminar?.conHistorial && analisisEliminar.usuario.activo
+              ? { etiqueta: "Dar de baja (suspender)", onClick: () => void darDeBaja() }
+              : null
+          }
+          onEliminar={(c) => void eliminarUsuario(c)}
+          onCerrar={cerrarEliminar}
+          detalle={
+            analisisEliminar ? (
+              <>
+                <p>
+                  {eliminando.email} · {ETIQUETA_ROL[eliminando.rol as keyof typeof ETIQUETA_ROL] ?? eliminando.rol}
+                </p>
+                {analisisEliminar.conHistorial ? null : (
+                  <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                    <li>La cuenta se borra y ya no podrá entrar. Esto no se puede deshacer.</li>
+                    {analisisEliminar.efectos.matriculas > 0 && (
+                      <li>Deja de estar matriculado en {analisisEliminar.efectos.matriculas} aula(s).</li>
+                    )}
+                    {analisisEliminar.efectos.aulasComoTitular > 0 && (
+                      <li>{analisisEliminar.efectos.aulasComoTitular} aula(s) que dirigía quedan sin docente titular.</li>
+                    )}
+                    {analisisEliminar.efectos.contenidoCreado > 0 && (
+                      <li>
+                        El contenido que escribió ({analisisEliminar.efectos.contenidoCreado}) se conserva, sin autor.
+                      </li>
+                    )}
+                    <li>Queda registrado en Auditoría.</li>
+                  </ul>
+                )}
+              </>
+            ) : errorEliminar ? (
+              <p className="text-muted-foreground">No se pudo comprobar la cuenta.</p>
+            ) : null
+          }
+        />
       )}
     </div>
   );

@@ -54,9 +54,13 @@ export type EntradaAulaAdmin = z.infer<typeof aulaAdminSchema>;
  * titular actual sin asignar uno nuevo; es un valor legítimo, no un campo
  * vacío por error.
  */
-export const asignarDocenteSchema = z.object({
-  docenteId: z.string().trim().min(1).nullable(),
-});
+export const asignarDocenteSchema = z
+  .object({
+    docenteId: z.string().trim().min(1).nullable().optional(),
+    /** Activar o desactivar el aula (18-12-2026: la alternativa a eliminar un aula con trabajo de alumnos). */
+    activa: z.boolean().optional(),
+  })
+  .refine((d) => d.docenteId !== undefined || d.activa !== undefined, { message: "No se pidió ningún cambio." });
 export type EntradaAsignarDocente = z.infer<typeof asignarDocenteSchema>;
 
 /**

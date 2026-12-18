@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { pedir } from "@/lib/docente/cliente";
+import { ConfirmarEliminacion } from "@/components/admin/confirmar-eliminacion";
 import { ETAPAS, cursoValido, etapaPorValor, etiquetaCurso } from "@/lib/curriculo/etapas";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +61,15 @@ interface Props {
  * desplegable sin modal, tabla con las filas de siempre, mismo aviso de
  * éxito/error.
  */
+/** Respuesta de GET /api/admin/aulas/[id]. */
+interface AnalisisEliminarAula {
+  aula: { activa: boolean; institucion: string };
+  matriculas: number;
+  tareas: number;
+  trabajo: { entregas: number; intentos: number; sesiones: number };
+  conTrabajo: boolean;
+}
+
 export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
   const router = useRouter();
   const [, iniciar] = useTransition();
@@ -129,6 +139,59 @@ export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
         setAviso({ tono: "mal", texto: r.error });
       }
     });
+  };
+
+  // ── Eliminar un aula (pedido de Virrey, 18-12-2026) ────────────────────
+  // Sin trabajo de alumnos se elimina (con sus matrículas y tareas vacías;
+  // los alumnos no se borran). Con trabajo, se ofrece desactivarla. Ver
+  // `DELETE /api/admin/aulas/[id]`.
+  const [eliminando, setEliminando] = useState<AulaAdminVista | null>(null);
+  const [analisisAula, setAnalisisAula] = useState<AnalisisEliminarAula | null>(null);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
+  const [ocupadoEliminar, setOcupadoEliminar] = useState(false);
+
+  const abrirEliminar = async (a: AulaAdminVista) => {
+    setEliminando(a);
+    setAnalisisAula(null);
+    setErrorEliminar(null);
+    const r = await pedir<AnalisisEliminarAula>("/api/admin/aulas/" + a.id);
+    if (r.ok) setAnalisisAula(r.datos);
+    else setErrorEliminar(r.error);
+  };
+  const cerrarEliminar = () => {
+    setEliminando(null);
+    setAnalisisAula(null);
+    setErrorEliminar(null);
+  };
+  const eliminarAula = async (confirmacion: string) => {
+    if (!eliminando) return;
+    setOcupadoEliminar(true);
+    const r = await pedir("/api/admin/aulas/" + eliminando.id, { metodo: "DELETE", cuerpo: { confirmacion } });
+    setOcupadoEliminar(false);
+    if (!r.ok) {
+      setErrorEliminar(r.error);
+      return;
+    }
+    setAviso({ tono: "ok", texto: `Se eliminó el aula "${eliminando.nombre}". Queda registrado en Auditoría.` });
+    cerrarEliminar();
+    router.refresh();
+  };
+  const desactivarAula = async () => {
+    if (!eliminando) return;
+    const a = eliminando;
+    setOcupadoEliminar(true);
+    const r = await pedir("/api/admin/aulas/" + a.id, { metodo: "PATCH", cuerpo: { activa: false } });
+    setOcupadoEliminar(false);
+    if (!r.ok) {
+      setErrorEliminar(r.error);
+      return;
+    }
+    setAviso({
+      tono: "ok",
+      texto: `El aula "${a.nombre}" quedó desactivada: no admite matrículas nuevas y conserva su historial. Queda registrado en Auditoría.`,
+    });
+    cerrarEliminar();
+    router.refresh();
   };
 
   // ── Matricular alumno directo ───────────────────────────────────────────
@@ -288,6 +351,9 @@ export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
                 <th className="px-3 py-2">Alumnos</th>
                 <th className="px-3 py-2">Tareas</th>
                 <th className="px-3 py-2">Matricular</th>
+                <th className="px-3 py-2">
+                  <span className="sr-only">Eliminar</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -339,10 +405,22 @@ export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
                         {matriculando === a.id ? "Cerrar" : "Matricular"}
                       </Button>
                     </td>
+                    <td className="px-3 py-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        title={`Eliminar el aula ${a.nombre}`}
+                        data-testid="eliminar-aula"
+                        onClick={() => void abrirEliminar(a)}
+                      >
+                        Eliminar
+                      </Button>
+                    </td>
                   </tr>
                   {matriculando === a.id && (
                     <tr className="border-t bg-muted/20">
-                      <td colSpan={7} className="px-3 py-3">
+                      <td colSpan={8} className="px-3 py-3">
                         <div className="space-y-2">
                           <Label htmlFor={`buscar-alumno-${a.id}`}>
                             Buscar alumno por nombre o correo, para matricularlo directamente en {a.grado}.º{" "}
@@ -388,6 +466,57 @@ export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {eliminando && (
+        <ConfirmarEliminacion
+          titulo={`Eliminar el aula ${eliminando.etapa ? etiquetaCurso(eliminando.etapa, eliminando.grado) : `${eliminando.grado}.º`} ${eliminando.seccion} — ${eliminando.nombre}`}
+          textoEsperado={eliminando.codigoAcceso}
+          etiquetaCampo={`Para confirmar, escribe el código del aula: ${eliminando.codigoAcceso}`}
+          ocupado={ocupadoEliminar}
+          error={errorEliminar}
+          bloqueo={
+            analisisAula?.conTrabajo
+              ? `Esta aula tiene trabajo de alumnos (${analisisAula.trabajo.entregas} entrega(s), ${analisisAula.trabajo.intentos} intento(s), ${analisisAula.trabajo.sesiones} sesión(es) de tutoría). Eliminarla lo borraría, así que no se elimina. ${
+                  analisisAula.aula.activa
+                    ? "Puedes desactivarla: no admitirá matrículas nuevas y el historial se conserva."
+                    : "Ya está desactivada: no admite matrículas nuevas y el historial se conserva."
+                }`
+              : null
+          }
+          alternativa={
+            analisisAula?.conTrabajo && analisisAula.aula.activa
+              ? { etiqueta: "Desactivar el aula", onClick: () => void desactivarAula() }
+              : null
+          }
+          onEliminar={(c) => void eliminarAula(c)}
+          onCerrar={cerrarEliminar}
+          detalle={
+            analisisAula ? (
+              <>
+                <p>
+                  {analisisAula.aula.institucion} · {analisisAula.matriculas} alumno(s) · {analisisAula.tareas} tarea(s)
+                </p>
+                {!analisisAula.conTrabajo && (
+                  <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                    <li>El aula se borra. Esto no se puede deshacer.</li>
+                    {analisisAula.matriculas > 0 && (
+                      <li>
+                        Sus {analisisAula.matriculas} alumno(s) dejan de estar matriculados en ella; sus cuentas no se borran.
+                      </li>
+                    )}
+                    {analisisAula.tareas > 0 && (
+                      <li>Se borran sus {analisisAula.tareas} tarea(s), que ningún alumno ha empezado.</li>
+                    )}
+                    <li>Queda registrado en Auditoría.</li>
+                  </ul>
+                )}
+              </>
+            ) : errorEliminar ? (
+              <p className="text-muted-foreground">No se pudo comprobar el aula.</p>
+            ) : null
+          }
+        />
       )}
     </div>
   );

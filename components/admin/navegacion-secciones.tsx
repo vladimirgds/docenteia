@@ -20,14 +20,23 @@ import { cn } from "@/lib/utils";
  * porque un SUPERADMIN no tiene perfil de alumno que mostrarle —esa
  * pantalla es, por diseño, sólo para quien se registra como estudiante—.
  */
+//
+// Orden (pedido de Virrey, 18-12-2026: «el menú debe tener en general un
+// sentido lógico»): el flujo real de trabajo, de izquierda a derecha.
+//   1. Plataforma: Estado, Colegios, Usuarios.
+//   2. Contenido, en el orden en que se produce: se carga (Importar
+//      paquete, que incluye «Subir libro (PDF)»), se estructura (Temas), se
+//      revisa (Revisión curricular) y queda el banco (Ejercicios).
+//   3. Uso en el colegio: Aulas.
+//   4. Control y vistas: Auditoría, Panel Docente, Panel Directivo.
 const SECCIONES = [
   { href: "/admin", titulo: "Estado", exacta: true },
   { href: "/admin/colegios", titulo: "Colegios" },
   { href: "/admin/usuarios", titulo: "Usuarios" },
-  { href: "/admin/ejercicios", titulo: "Ejercicios" },
-  { href: "/admin/temas", titulo: "Temas" },
   { href: "/admin/importar", titulo: "Importar paquete" },
+  { href: "/admin/temas", titulo: "Temas" },
   { href: "/admin/revision", titulo: "Revisión curricular" },
+  { href: "/admin/ejercicios", titulo: "Ejercicios" },
   { href: "/admin/aulas", titulo: "Aulas" },
   { href: "/admin/auditoria", titulo: "Auditoría" },
   { href: "/docente", titulo: "Panel Docente" },
