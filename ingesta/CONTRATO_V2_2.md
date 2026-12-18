@@ -164,6 +164,22 @@ múltiples (`2, 3`, `x = 2 o x = 3`), `∅`, `ℝ` e inecuación (`x \le 3`). Lo
 que T1 no puede analizar → `formato_respuesta_invalido`; lo que analiza pero no
 coincide con la solución calculada → `respuesta_incorrecta`.
 
+### `revision_humana` (T23, opcional)
+
+Marcador que pone el **ensamblado automático** del capítulo («Subir libro
+(PDF)», `ingesta/extraccion/capitulo.py`) en lo que una persona debe revisar
+antes de publicar. Puede ir en `unidad` y en cada método, procedimiento y
+ejercicio. Los paquetes escritos a mano no lo necesitan.
+
+| Campo | Tipo | Req. | Null | Reglas |
+|---|---|---|---|---|
+| `pendiente` | booleano | sí | no | `true` mientras nadie lo haya revisado. |
+| `motivos` | lista de texto | sí | no | ≤ 10, cada uno ≤ 300 caracteres: qué revisar y por qué. |
+
+Con `pendiente: true`, el validador da el **error** `revision_humana_pendiente`
+y el paquete **no se importa**. Al revisarlo se pone `pendiente: false`; los
+motivos quedan como constancia. El objeto entero es opcional y admite `null`.
+
 ### `grafico_svg`
 
 ≤ 5120 bytes; raíz `<svg>`; sólo los elementos `svg g path line polyline

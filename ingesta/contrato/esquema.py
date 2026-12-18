@@ -109,6 +109,25 @@ def _katex(descripcion: str, requerido: bool = True, fuente: str = "A2") -> Camp
     return Campo("texto", requerido=requerido, max_longitud=_KATEX, fuente=fuente, descripcion=descripcion + " KaTeX validado por T2.")
 
 
+#: Marcador de revisión humana (T23): lo pone el ensamblado automático del
+#: capítulo en lo que un docente debe mirar antes de publicar. Con `pendiente:
+#: true` el validador da el error `revision_humana_pendiente` y el paquete no se
+#: importa; al revisarlo se pone `pendiente: false` (los motivos quedan como
+#: constancia). Clave opcional: los paquetes escritos a mano no la necesitan.
+REVISION_HUMANA = Campo(
+    "objeto",
+    requerido=False,
+    nulable=True,
+    fuente="T23",
+    descripcion="Marcador de revisión humana del borrador automático.",
+    hijos={
+        "pendiente": Campo("booleano", citable=True, fuente="T23", descripcion="`true` mientras nadie lo haya revisado."),
+        "motivos": Campo("lista", max_elementos=10, fuente="T23",
+                         elemento=Campo("texto", max_longitud=300, fuente="T23"),
+                         descripcion="Qué hay que revisar y por qué."),
+    },
+)
+
 METADATA = Campo(
     "objeto",
     descripcion="Metadatos del paquete.",
@@ -154,6 +173,7 @@ UNIDAD = Campo(
         "activo_por_defecto": Campo("booleano", citable=True, descripcion="El cliente indicó que un tema nuevo nace activo (`true`)."),
         "tiene_motor": Campo("booleano", citable=True, descripcion="Vinculado a un motor determinista."),
         "motor_id": Campo("texto", nulable=True, patron=r"^[a-z][a-z0-9_]{0,63}$", citable=True, condicion="requerido no nulo si `tiene_motor` es true", descripcion="Clave del motor (clave requerida; `null` sólo sin motor)."),
+        "revision_humana": REVISION_HUMANA,
     },
 )
 
@@ -187,6 +207,7 @@ METODO = Campo(
         "ejemplo_katex": _katex("Ejemplo resuelto; validado como cadena (T2)."),
         "locucion_avatar": _voz("Guion del ejemplo."),
         "grafico_svg": _SVG_OPCIONAL,
+        "revision_humana": REVISION_HUMANA,
     },
 )
 
@@ -202,6 +223,7 @@ PROCEDIMIENTO = Campo(
         "introduccion_avatar": _voz("Introducción del procedimiento."),
         "pasos": Campo("lista", max_elementos=30, elemento=PASO, descripcion="Pasos en orden; cada paso debe deducirse del anterior."),
         "ahora_tu": AHORA_TU,
+        "revision_humana": REVISION_HUMANA,
     },
 )
 
@@ -238,6 +260,7 @@ EJERCICIO = Campo(
         "subitems": Campo("lista", requerido=False, nulable=True, max_elementos=26, elemento=SUBITEM, fuente="cliente",
                           condicion="sólo si `es_plantilla` es false; con incisos, se verifica cada inciso y no el enunciado global",
                           descripcion="Incisos a), b)… del ejercicio; cada uno se verifica por separado."),
+        "revision_humana": REVISION_HUMANA,
     },
 )
 
