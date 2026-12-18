@@ -26,6 +26,11 @@ Rutas:
                     (`?pagina=N`; cuerpo PNG o PDF; mismo token). Apagada salvo
                     INGESTA_PILOTO_HABILITADO=1; usa GEMINI_API_KEY/GEMINI_MODEL.
                     Ver extraccion/servicio.py y T16_PILOTO_GEMINI.md.
+    POST /libro/recortar, /libro/pagina, /libro/armar
+                    T23 · pantalla «Subir libro (PDF)»: el navegador del
+                    administrador llama directamente (el PDF no cabe en Vercel),
+                    con un ticket firmado de 15 min y CORS sólo para
+                    INGESTA_ORIGENES_PERMITIDOS. Ver extraccion/libro.py.
 
 Seguridad: comparación del token en tiempo constante; tamaño del cuerpo
 comprobado antes de leerlo; las banderas sólo pueden tener la forma que
@@ -52,6 +57,7 @@ from contrato.catalogo import ErrorCatalogo, cargar_catalogo  # noqa: E402
 from contrato.cli import main as cli_main  # noqa: E402
 from contrato.validar import MAX_BYTES_PAQUETE  # noqa: E402
 from extraccion.servicio import ContadorDiario, extraer  # noqa: E402  (T16: piloto, apagado por defecto)
+from extraccion import libro  # noqa: E402  (T23: «Subir libro (PDF)», apagado por defecto)
 
 VERSION_CONTRATO = "2.2"
 MIN_TOKEN = 32
@@ -143,7 +149,25 @@ def crear_app(entorno: dict | None = None) -> Callable:
         env = os.environ if entorno is None else entorno
         ruta = environ.get("PATH_INFO", "")
         metodo = environ.get("REQUEST_METHOD", "GET")
-        if ruta == "/salud" and metodo in ("GET", "HEAD"):
+        if ruta in libro.RUTAS:
+            origen = libro.origen_permitido(environ, env)
+            if metodo == "OPTIONS":
+                estado, cabeceras, cuerpo = libro.preflight(environ, env)
+            elif metodo != "POST":
+                estado, cabeceras, cuerpo = _json("405 Method Not Allowed", {"error": "metodo_no_admitido"})
+            else:
+                try:
+                    if ruta == "/libro/recortar":
+                        estado, cabeceras, cuerpo = libro.recortar(environ, env)
+                    elif ruta == "/libro/pagina":
+                        estado, cabeceras, cuerpo = libro.pagina(environ, env, contador)
+                    else:
+                        estado, cabeceras, cuerpo = libro.armar(environ, env)
+                except Exception as error:  # falla cerrada, sin filtrar detalles
+                    print(f"[servicio] error interno: {type(error).__name__}", file=sys.stderr)
+                    estado, cabeceras, cuerpo = _json("500 Internal Server Error", {"error": "error_interno"})
+                cabeceras = [*cabeceras, *libro.cabeceras_cors(origen)]
+        elif ruta == "/salud" and metodo in ("GET", "HEAD"):
             estado, cabeceras, cuerpo = _salud(env)
         elif ruta in ("/validar", "/extraer") and metodo == "POST":
             try:

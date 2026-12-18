@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 
@@ -51,6 +52,18 @@ export default async function PaginaImportarPaquete() {
             Carga un capítulo del libro (paquete curricular v2.2) al banco de ejercicios del catálogo maestro. Todo entra en
             borrador: ningún alumno lo ve hasta que se revisa y se publica.
           </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 rounded border border-dashed p-4" data-testid="acceso-subir-libro">
+          <Link
+            href="/admin/importar/libro"
+            className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Subir libro (PDF)
+          </Link>
+          <span className="text-sm text-muted-foreground">
+            ¿Aún no tienes el JSON? Sube el PDF del libro y el sistema arma el borrador del capítulo para revisarlo.
+          </span>
         </div>
 
         <ImportarPaquete />

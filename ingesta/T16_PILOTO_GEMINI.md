@@ -178,7 +178,11 @@ HTTP inyectada.
 - los reintentos y los errores sin secretos;
 - la CLI.
 
-## 6. Siguiente: ensamblado del capítulo
+## 6. Ensamblado del capítulo
+
+**Hecho en T23** (18-12-2026): ver [`T23_SUBIR_LIBRO.md`](T23_SUBIR_LIBRO.md). Lo que sigue es el plan original.
+
+### Plan original
 
 Las páginas del capítulo se convierten en un paquete del contrato v2.2:
 

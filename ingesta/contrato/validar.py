@@ -684,6 +684,24 @@ class _Validador:
                            f"{sin_voz} ejercicio(s) sin `formula_katex`/`locucion_avatar`: el documento IC los "
                            "pide, el contrato A2 no", decision="PENDING_CLIENT_DECISION:D1")
 
+    # ── Revisión humana (T23) ───────────────────────────────────────────────
+
+    def revision_humana(self, paquete: dict[str, Any]) -> None:
+        """Un marcador pendiente impide importar: alguien debe revisarlo antes."""
+        objetivos: list[tuple[str, Any]] = [("$.unidad", paquete.get("unidad"))]
+        for clave in ("metodos", "procedimientos", "ejercicios"):
+            lista = _lista(paquete, clave) or []
+            objetivos.extend((ruta_indice(f"$.{clave}", i), item) for i, item in enumerate(lista))
+        for ruta, item in objetivos:
+            if not isinstance(item, dict):
+                continue
+            marca = item.get("revision_humana")
+            if isinstance(marca, dict) and marca.get("pendiente") is True:
+                motivos = marca.get("motivos") if isinstance(marca.get("motivos"), list) else []
+                self.rec.error("revision_humana_pendiente", CALIDAD, ruta_clave(ruta, "revision_humana"),
+                               "borrador automático pendiente de revisión humana",
+                               encontrado=f"{len(motivos)} motivo(s)")
+
     def _subitems(self, subitems: list[Any], ruta: str, declarado: Any) -> None:
         """Incisos a), b)…: letras únicas y cada inciso verificado como un ejercicio."""
         vistos: set[str] = set()
@@ -851,6 +869,7 @@ def validar_paquete(
                 lista = _lista(paquete, clave)
                 if lista is not None:
                     metodo(lista)
+            v.revision_humana(paquete)
             estadisticas = v.ejecutar_tareas()
     except RecursionError:
         v.rec.error("limite_excedido", CONTRATO, "$", "anidamiento excesivo")
