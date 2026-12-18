@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { conflicto, fallo, leerCuerpo, noEncontrado } from "@/lib/docente/api";
 import { aulaDelColegio, exigirGestor } from "@/lib/gestor/api";
 import { editarAulaGestorSchema } from "@/lib/gestor/esquemas";
+import { TAREA_CON_TRABAJO, trabajoDeAlumnosEnAula as trabajoDeAlumnos } from "@/lib/admin/eliminacion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,20 +111,4 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   } catch (e) {
     return fallo(e, "gestor/aulas:eliminar");
   }
-}
-
-/** Una tarea en la que algún alumno ya trabajó. */
-const TAREA_CON_TRABAJO = {
-  OR: [{ entregas: { some: {} } }, { intentos: { some: {} } }, { sesionesTutoria: { some: {} } }],
-} satisfies Prisma.TareaWhereInput;
-
-async function trabajoDeAlumnos(aulaId: string) {
-  const existe = await prisma.aula.findUnique({ where: { id: aulaId }, select: { id: true } });
-  if (!existe) return null;
-  const [entregas, intentos, sesiones] = await Promise.all([
-    prisma.entregaTarea.count({ where: { tarea: { aulaId } } }),
-    prisma.intentoTarea.count({ where: { tarea: { aulaId } } }),
-    prisma.sesionTutoria.count({ where: { tarea: { aulaId } } }),
-  ]);
-  return { entregas, intentos, sesiones };
 }

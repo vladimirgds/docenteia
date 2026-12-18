@@ -51,6 +51,7 @@
     "qa:verificar-staging": "node qa/verificar-staging.mjs",
     "qa:t21-colegio-activo-navegador": "node --experimental-strip-types --no-warnings qa/t21-colegio-activo-navegador.mjs",
     "qa:t19-latex-motor": "node --experimental-strip-types --no-warnings qa/t19-latex-motor.mjs",
+    "qa:admin-eliminar-navegador": "node --no-warnings qa/admin-eliminar-navegador.mjs",
     "qa:t18-importar-paquete-navegador": "node --experimental-strip-types --no-warnings qa/t18-importar-paquete-navegador.mjs",
     "qa:t11-1-concurrencia-pg": "node --experimental-transform-types --no-warnings qa/t11-1-concurrencia-pg.mjs",
     "qa:t11-1-admin-capacidad-nav": "node qa/t11-1-admin-capacidad-nav.mjs",

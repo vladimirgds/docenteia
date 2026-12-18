@@ -6,6 +6,12 @@ import { exigirSuperadmin } from "@/lib/admin/api";
 import { conflicto, fallo, leerCuerpo, noEncontrado } from "@/lib/docente/api";
 import { patchUsuarioSchema, rolUsaInstitucion } from "@/lib/admin/usuarios";
 import { MENSAJE_DNI_REPETIDO, choqueEsDeDni } from "@/lib/usuarios/dni";
+import {
+  analizarUsuario,
+  confirmacionCoincide,
+  confirmarEliminacionSchema,
+  describirHistorial,
+} from "@/lib/admin/eliminacion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -157,5 +163,135 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return noEncontrado("Ese usuario");
     }
     return fallo(e, "admin/usuarios:actualizar");
+  }
+}
+
+/**
+ * GET /api/admin/usuarios/[id] — qué pasaría al eliminar esta cuenta (lo usa
+ * la confirmación del panel antes de pedir el correo). No cambia nada.
+ */
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const permiso = await exigirSuperadmin();
+  if (!permiso.ok) return permiso.respuesta;
+  const { id } = await params;
+  try {
+    const analisis = await analizarUsuario(id);
+    if (!analisis) return noEncontrado("Ese usuario");
+    return NextResponse.json({
+      ...analisis,
+      esUnoMismo: id === permiso.quien.usuarioId,
+      historialLegible: describirHistorial(analisis.historial),
+    });
+  } catch (e) {
+    return fallo(e, "admin/usuarios:analizar");
+  }
+}
+
+/**
+ * DELETE /api/admin/usuarios/[id] — eliminar una cuenta (pedido de Virrey,
+ * 18-12-2026). Ver la regla en `lib/admin/eliminacion.ts`:
+ *
+ *   - nunca la propia cuenta (el administrador activo no puede dejarse fuera);
+ *   - confirmación explícita: el cuerpo trae el correo de la cuenta;
+ *   - con historial de alumnos (entregas, intentos, tutorías, progreso, o
+ *     tareas asignadas como docente) NO se borra: 409 `usuario_con_historial`
+ *     y el panel ofrece darla de baja (suspenderla), que conserva los datos;
+ *   - sin historial, se borra de verdad. Sus matrículas se van con ella; el
+ *     contenido que escribió y las aulas que dirigía se quedan, sin autor o
+ *     sin titular (SetNull).
+ *
+ * La comprobación y el borrado son UNA sentencia (`deleteMany` con la
+ * condición) dentro de la misma transacción que el registro de Auditoría: si
+ * entre la confirmación y el borrado la cuenta acumula historial, no se borra.
+ */
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const permiso = await exigirSuperadmin();
+  if (!permiso.ok) return permiso.respuesta;
+  const { id } = await params;
+
+  if (id === permiso.quien.usuarioId) {
+    return conflicto("No puedes eliminar tu propia cuenta: te quedarías fuera del panel de administración.");
+  }
+
+  const cuerpo = await leerCuerpo(req, confirmarEliminacionSchema);
+  if (!cuerpo.ok) return cuerpo.respuesta;
+
+  try {
+    const analisis = await analizarUsuario(id);
+    if (!analisis) return noEncontrado("Ese usuario");
+    const u = analisis.usuario;
+
+    if (!confirmacionCoincide(cuerpo.datos.confirmacion, u.email)) {
+      return conflicto(`Para confirmar, escribe exactamente el correo de la cuenta (${u.email}).`);
+    }
+    if (analisis.conHistorial) {
+      return NextResponse.json(
+        {
+          error: `${u.nombre} tiene historial (${describirHistorial(analisis.historial).join(", ")}) y eliminar la cuenta lo borraría. Dala de baja (suspéndela) para conservarlo.`,
+          codigo: "usuario_con_historial",
+          historial: analisis.historial,
+        },
+        { status: 409 },
+      );
+    }
+
+    const borrado = await prisma.$transaction(async (tx) => {
+      const r = await tx.usuario.deleteMany({
+        where: {
+          id,
+          entregas: { none: {} },
+          intentosTarea: { none: {} },
+          tutorias: { none: {} },
+          practicasGuiadas: { none: {} },
+          decisionesPedagogicas: { none: {} },
+          actividadContenido: { none: {} },
+          tareasAsignadas: { none: {} },
+          OR: [
+            { perfilEstudiante: { is: null } },
+            {
+              perfilEstudiante: {
+                is: {
+                  intentosDiagnostico: { none: {} },
+                  sesiones: { none: {} },
+                  progreso: { none: {} },
+                  errores: { none: {} },
+                  historialNivel: { none: {} },
+                },
+              },
+            },
+          ],
+        },
+      });
+      if (r.count === 0) return false;
+      await tx.logAuditoria.create({
+        data: {
+          usuarioId: permiso.quien.usuarioId,
+          accion: "USUARIO_ELIMINADO",
+          entidad: "Usuario",
+          entidadId: id,
+          datosPrevios: {
+            nombre: u.nombre,
+            email: u.email,
+            dni: u.dni,
+            rol: u.rol,
+            activo: u.activo,
+            institucionId: u.institucionId,
+          },
+          datosNuevos: {
+            matriculasBorradas: analisis.efectos.matriculas,
+            aulasSinTitular: analisis.efectos.aulasComoTitular,
+            contenidoSinAutor: analisis.efectos.contenidoCreado,
+          },
+        },
+      });
+      return true;
+    });
+
+    if (!borrado) {
+      return conflicto("La cuenta cambió mientras se confirmaba (ya no existe o acaba de registrar actividad). Vuelve a intentarlo.");
+    }
+    return NextResponse.json({ ok: true, eliminado: { id, nombre: u.nombre, email: u.email } });
+  } catch (e) {
+    return fallo(e, "admin/usuarios:eliminar");
   }
 }
