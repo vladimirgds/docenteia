@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { CLAVE_BORRADOR } from "@/components/admin/subir-libro";
 import { cn } from "@/lib/utils";
 
 /**
@@ -157,7 +158,31 @@ export function ImportarPaquete() {
     setArchivo({ nombre: f.name, bytes: await f.arrayBuffer() });
   }
 
-  async function previsualizar() {
+  // T23: el borrador revisado en «Subir libro (PDF)» llega aquí ya elegido y se
+  // previsualiza solo; importar sigue pidiendo la confirmación de siempre.
+  useEffect(() => {
+    if (!window.location.search.includes("desde=libro")) return;
+    const crudo = sessionStorage.getItem(CLAVE_BORRADOR);
+    if (!crudo) return;
+    sessionStorage.removeItem(CLAVE_BORRADOR);
+    try {
+      const { nombre, json } = JSON.parse(crudo) as { nombre: string; json: string };
+      const bytes = new TextEncoder().encode(json);
+      if (bytes.byteLength > MAX_BYTES) {
+        setError("El borrador supera 2 MB.");
+        return;
+      }
+      const elegido = { nombre, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
+      setArchivo(elegido);
+      void previsualizar(elegido);
+    } catch {
+      setError("No se pudo leer el borrador del capítulo.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function previsualizar(elegido: { nombre: string; bytes: ArrayBuffer } | null = archivo) {
+    const archivo = elegido;
     if (!archivo) return;
     setOcupado("previsualizando");
     setError(null);
@@ -220,6 +245,9 @@ export function ImportarPaquete() {
               className="block w-full text-sm"
               onChange={(e) => void elegir(e.target.files?.[0])}
             />
+            {archivo && (
+              <p className="text-sm text-muted-foreground" data-testid="archivo-elegido">Archivo: {archivo.nombre}</p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => void previsualizar()} disabled={!archivo || ocupado !== null} variant="outline" data-testid="previsualizar-paquete">
