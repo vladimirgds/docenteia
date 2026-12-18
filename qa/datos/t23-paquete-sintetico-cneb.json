@@ -1,0 +1,146 @@
+{
+  "metadata_catalogo": {
+    "es_catalogo_maestro": true,
+    "institucion_id": null,
+    "codigo_paquete": "SEC-1-ALG-CAP91-V2_2",
+    "version": "2.2",
+    "marco_curricular": "CNEB - MINEDU (R.M. N.° 649-2016-MINEDU)"
+  },
+  "unidad": {
+    "rama_disciplinaria": "Álgebra",
+    "competencia_minedu": "Resuelve problemas de regularidad, equivalencia y cambio",
+    "capacidades_minedu": [
+      "Traduce datos y condiciones a expresiones algebraicas y gráficas",
+      "Comunica su comprensión sobre las relaciones algebraicas",
+      "Usa estrategias y procedimientos para encontrar equivalencias y reglas generales"
+    ],
+    "desempeno_minedu": "Emplea estrategias heurísticas, recursos gráficos y propiedades de las ecuaciones o desigualdades para hallar términos desconocidos o simplificar expresiones.",
+    "etapa": "Secundaria",
+    "grado_minimo": "1.º Grado",
+    "tema": "Ecuaciones lineales (ejemplo)",
+    "activo_por_defecto": true,
+    "tiene_motor": true,
+    "motor_id": "ecuaciones_lineales"
+  },
+  "metodos": [
+    {
+      "orden": 1,
+      "titulo": "Despejar con la operación inversa",
+      "explicacion_avatar": "Para despejar la incógnita hacemos la operación contraria en los dos lados. Así la igualdad se mantiene.",
+      "formula_katex": "x + a = b \\implies x = b - a",
+      "ejemplo_katex": "x + 4 = 10 \\implies x = 10 - 4 \\implies x = 6",
+      "locucion_avatar": "Si a equis le sumamos cuatro y obtenemos diez, restamos cuatro y equis vale seis.",
+      "grafico_svg": null
+    }
+  ],
+  "procedimientos": [
+    {
+      "orden": 1,
+      "titulo": "Resolver una ecuación con paréntesis",
+      "dificultad": "Básico",
+      "capacidad_asociada": "Usa estrategias y procedimientos para encontrar equivalencias y reglas generales",
+      "enunciado_katex": "3(x - 1) = 9",
+      "grafico_svg": null,
+      "introduccion_avatar": "Vamos a resolver esta ecuación paso a paso, sin prisa.",
+      "pasos": [
+        {
+          "orden": 1,
+          "titulo": "Quitar el paréntesis",
+          "formula_katex": "3x - 3 = 9",
+          "locucion_avatar": "Multiplicamos el tres por cada término del paréntesis."
+        },
+        {
+          "orden": 2,
+          "titulo": "Pasar el número al otro lado",
+          "formula_katex": "3x = 12",
+          "locucion_avatar": "Sumamos tres en los dos lados."
+        },
+        {
+          "orden": 3,
+          "titulo": "Despejar",
+          "formula_katex": "x = 4",
+          "locucion_avatar": "Dividimos entre tres y equis vale cuatro."
+        }
+      ],
+      "ahora_tu": {
+        "enunciado_katex": "4(x + 1) = 20",
+        "respuesta_correcta": "4",
+        "pista": "Empieza quitando el paréntesis, como en el ejemplo."
+      }
+    }
+  ],
+  "ejercicios": [
+    {
+      "orden": 1,
+      "dificultad": "Básico",
+      "capacidad_asociada": "Usa estrategias y procedimientos para encontrar equivalencias y reglas generales",
+      "es_plantilla": false,
+      "grafico_svg": null,
+      "verificado_sympy": true,
+      "pistas": [
+        "Fíjate en qué operación acompaña a la incógnita.",
+        "Aplica la operación inversa en los dos lados de la igualdad.",
+        "Comprueba tu resultado sustituyéndolo en la ecuación."
+      ],
+      "enunciado_katex": "x + 5 = 12",
+      "respuesta_correcta": "7",
+      "locucion_avatar": "Busca el número que, sumado a cinco, da doce."
+    },
+    {
+      "orden": 2,
+      "dificultad": "Intermedio",
+      "capacidad_asociada": "Usa estrategias y procedimientos para encontrar equivalencias y reglas generales",
+      "es_plantilla": false,
+      "grafico_svg": null,
+      "verificado_sympy": true,
+      "pistas": [
+        "Fíjate en qué operación acompaña a la incógnita.",
+        "Aplica la operación inversa en los dos lados de la igualdad.",
+        "Comprueba tu resultado sustituyéndolo en la ecuación."
+      ],
+      "enunciado_katex": "2x - 3 = 11",
+      "respuesta_correcta": "7"
+    },
+    {
+      "orden": 3,
+      "dificultad": "Intermedio",
+      "capacidad_asociada": "Usa estrategias y procedimientos para encontrar equivalencias y reglas generales",
+      "es_plantilla": false,
+      "grafico_svg": null,
+      "verificado_sympy": true,
+      "pistas": [
+        "Fíjate en qué operación acompaña a la incógnita.",
+        "Aplica la operación inversa en los dos lados de la igualdad.",
+        "Comprueba tu resultado sustituyéndolo en la ecuación."
+      ],
+      "enunciado_katex": "\\frac{x}{3} = 5",
+      "respuesta_correcta": "15"
+    },
+    {
+      "orden": 4,
+      "dificultad": "Avanzado",
+      "capacidad_asociada": "Usa estrategias y procedimientos para encontrar equivalencias y reglas generales",
+      "es_plantilla": true,
+      "grafico_svg": null,
+      "verificado_sympy": true,
+      "pistas": [
+        "Fíjate en qué operación acompaña a la incógnita.",
+        "Aplica la operación inversa en los dos lados de la igualdad.",
+        "Comprueba tu resultado sustituyéndolo en la ecuación."
+      ],
+      "variables": {
+        "a": [
+          2,
+          3,
+          4
+        ],
+        "b": [
+          12,
+          24
+        ]
+      },
+      "enunciado_katex": "{a}x = {b}",
+      "formula_respuesta": "{b}/{a}"
+    }
+  ]
+}
