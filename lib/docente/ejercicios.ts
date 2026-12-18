@@ -1,6 +1,7 @@
 import type { Prisma, Tema } from "@prisma/client";
 
 import { solveLinearSteps } from "../../src/preLight.js";
+import { latexAMotor } from "../matematicas/latex-motor.ts";
 import type { InformeValidacion } from "./validador.ts";
 
 /** Lo que se devuelve de cada ejercicio: el banco entero cabe en una tabla. */
@@ -13,6 +14,10 @@ export const SELECCION_EJERCICIO = {
   parametros: true,
   pistas: true,
   pasos: true,
+  /** Ronda 6: la imagen opcional del enunciado. */
+  imagenUrl: true,
+  /** Versión del contenido (PMV 3 · HITO 1). */
+  version: true,
   nivel: true,
   motor: true,
   etapa: true,
@@ -26,12 +31,21 @@ export const SELECCION_EJERCICIO = {
   actualizadoEn: true,
   nodoId: true,
   institucionId: true,
+  // PMV 3 · HITO 1: a qué banco pertenece y si una persona lo revisó.
+  ambito: true,
+  autorId: true,
+  revisadoEn: true,
+  metadatos: true,
   // El alcance del tema viaja con el ejercicio: sin él no se puede resolver el
   // efectivo, porque el del ejercicio a null significa "el de mi tema".
   nodo: {
     select: { id: true, titulo: true, clave: true, motor: true, etapa: true, cursoMin: true },
   },
   autor: { select: { id: true, nombre: true } },
+  // Copy-on-Write (bloque E, T22): si es la versión de un colegio, su original
+  // (para el aviso «hay una versión nueva del original»).
+  origenMaestroId: true,
+  origenMaestro: { select: { id: true, actualizadoEn: true } },
 } satisfies Prisma.EjercicioSelect;
 
 /**
@@ -85,7 +99,8 @@ export function pasosJson(enunciado: string, motor: Tema | null): Prisma.InputJs
 export function pasosDeterministas(enunciado: string, motor: Tema | null): PasoResolucion[] {
   if (motor !== "ECUACIONES_LINEALES") return [];
   try {
-    const resuelto = solveLinearSteps(enunciado);
+    // T19: los pasos se calculan sobre el mismo texto que califica el motor.
+    const resuelto = solveLinearSteps(latexAMotor(enunciado));
     const pasos = resuelto?.steps;
     if (!Array.isArray(pasos)) return [];
     return pasos

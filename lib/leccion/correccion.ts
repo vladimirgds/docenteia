@@ -10,6 +10,7 @@ import {
 } from "../../src/preLight.js";
 import { derivarExpresion } from "../matematicas/derivar.ts";
 import { analizar, evaluar, formatearNumero, variablesDe } from "../matematicas/expresiones.ts";
+import { latexAMotor } from "../matematicas/latex-motor.ts";
 
 /**
  * Resolución determinista de un ejercicio, en el servidor.
@@ -100,11 +101,53 @@ function seguroNumero(calcular: () => number): string | null {
   }
 }
 
+/**
+ * Ecuación lineal de una incógnita, leída con el analizador (T19).
+ *
+ * El solver heredado lee con expresiones regulares y no reconoce un numerador
+ * compuesto: "(x + 1)/2 = 4" o "(2x - 1)/3 = x - 3" quedaban sin respuesta, y
+ * ésas son justo las que traen los libros con \frac. Va DETRÁS del heredado:
+ * sólo actúa cuando aquél no sabe, así que lo que ya se calificaba no cambia.
+ *
+ * Se comprueba que la ecuación es de verdad lineal —f(x) = izquierda − derecha
+ * evaluada en varios puntos tiene que ser una recta— y la solución se da como
+ * fracción exacta y se verifica sustituyéndola. Si algo no encaja, null.
+ */
+const linealGeneral: Solver = (texto) => {
+  const miembros = texto.split("=");
+  if (miembros.length !== 2) return null;
+  const cola = (m: string) => (m.includes(":") ? m.slice(m.lastIndexOf(":") + 1) : m).trim();
+  const izquierda = analizar(cola(miembros[0]));
+  const derecha = analizar(miembros[1].trim());
+  if (!izquierda || !derecha) return null;
+  const variables = [...new Set([...variablesDe(izquierda), ...variablesDe(derecha)])];
+  if (variables.length !== 1) return null;
+  const v = variables[0];
+  const f = (x: number) => evaluar(izquierda, { [v]: x }) - evaluar(derecha, { [v]: x });
+
+  const f0 = f(0);
+  const pendiente = f(1) - f0;
+  if (!Number.isFinite(f0) || !Number.isFinite(pendiente) || Math.abs(pendiente) < 1e-12) return null;
+  for (const x of [2, -3, 7.5]) {
+    const esperado = f0 + pendiente * x;
+    if (!(Math.abs(f(x) - esperado) <= 1e-9 * Math.max(1, Math.abs(esperado)))) return null; // no es lineal
+  }
+
+  const solucion = -f0 / pendiente;
+  for (let den = 1; den <= 1000; den++) {
+    const num = Math.round(solucion * den);
+    if (Math.abs(num / den - solucion) > 1e-9) continue;
+    if (Math.abs(f(num / den)) > 1e-9) return null;
+    return den === 1 ? String(num) : `${num}/${den}`;
+  }
+  return null;
+};
+
 const SOLVERS_POR_TEMA: Record<string, Solver[]> = {
   aritmetica: [aritmetica],
   fracciones: [solveFractionFromText, computeAnswer],
-  lineales: [solveLinearFromText],
-  ecuaciones_lineales: [solveLinearFromText],
+  lineales: [solveLinearFromText, linealGeneral],
+  ecuaciones_lineales: [solveLinearFromText, linealGeneral],
   factorizacion: [factorizar],
   derivadas: [derivarSimbolico, derivar],
 };
@@ -131,7 +174,10 @@ export function resolverConDetalle(
   tema?: string,
 ): { respuesta: string | null; reglas: string[] } {
   if (String(tema ?? "").trim().toLowerCase() === "derivadas") {
-    const derivada = derivarExpresion(String(ejercicio ?? ""));
+    // T19: un enunciado en LaTeX ("x^{3} + \frac{1}{x}") se traduce antes.
+    // "\frac{d}{dx}" llega como la orden "Deriva:"; al derivador se le da sólo la función.
+    const funcion = latexAMotor(sinRotulo(String(ejercicio ?? ""))).replace(/^\s*deriva\s*:\s*/i, "");
+    const derivada = derivarExpresion(funcion);
     if (derivada) return { respuesta: derivada.expresion, reglas: derivada.reglas };
   }
   return { respuesta: resolverEjercicio(ejercicio, tema), reglas: [] };
@@ -160,7 +206,9 @@ function sinRotulo(expresion: string): string {
 }
 
 export function resolverEjercicio(ejercicio: string, tema?: string): string | null {
-  const expresion = sinRotulo(String(ejercicio ?? "").trim());
+  // T19: el LaTeX de los libros se traduce a la notación del motor. Un texto sin
+  // LaTeX pasa intacto, así que los ejercicios de siempre se califican igual.
+  const expresion = latexAMotor(sinRotulo(String(ejercicio ?? "").trim()));
   if (!expresion) return null;
 
   const clave = String(tema ?? "").trim().toLowerCase();

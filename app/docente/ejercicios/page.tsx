@@ -9,7 +9,10 @@ import {
   type ParametroFormulario,
   type TemaOpcion,
 } from "@/components/docente/gestor-ejercicios";
+import { maestraActualizada } from "@/lib/docente/copia-escritura-donde";
 import { prisma } from "@/lib/prisma";
+import { clausulaInstitucional } from "@/lib/docente/api";
+import { autorizacionDeSesion, dondeEjerciciosVisibles } from "@/lib/docente/bancos";
 import { puedeEditarCurriculo } from "@/lib/rbac";
 import { SELECCION_EJERCICIO } from "@/lib/docente/ejercicios";
 import type { Estado } from "@/lib/docente/curriculo";
@@ -28,10 +31,14 @@ export const dynamic = "force-dynamic";
 export default async function PaginaEjercicios() {
   const sesion = await auth();
   const puedeEditar = puedeEditarCurriculo(sesion?.user?.rol);
+  const quien = autorizacionDeSesion(sesion?.user);
+  // Aislamiento (HITO 4) también en la página: el propio colegio más el
+  // catálogo base. SUPERADMIN sin límite.
+  const clausulaTemas = clausulaInstitucional(quien);
 
   const [temas, ejercicios] = await Promise.all([
     prisma.nodoConocimiento.findMany({
-      where: { estado: { not: "ARCHIVADO" } },
+      where: { estado: { not: "ARCHIVADO" }, origenMaestroId: null, ...(clausulaTemas ? { OR: clausulaTemas } : {}) },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: {
         id: true,
@@ -45,6 +52,8 @@ export default async function PaginaEjercicios() {
       take: 500,
     }),
     prisma.ejercicio.findMany({
+      // PMV 3 · HITO 1: el catálogo y SU banco privado; nunca el de otro docente.
+      where: dondeEjerciciosVisibles(quien),
       orderBy: [{ actualizadoEn: "desc" }],
       select: SELECCION_EJERCICIO,
       take: 200,
@@ -71,6 +80,7 @@ export default async function PaginaEjercicios() {
     // dejar que cada punto de la interfaz adivine si es lista, objeto o null.
     parametros: Array.isArray(e.parametros) ? (e.parametros as unknown as ParametroFormulario[]) : [],
     pistas: e.pistas,
+    imagenUrl: e.imagenUrl,
     nivel: e.nivel,
     motor: e.motor,
     etapa: e.etapa,
@@ -81,6 +91,12 @@ export default async function PaginaEjercicios() {
     nodoId: e.nodoId,
     nodo: e.nodo,
     autor: e.autor,
+    institucionId: e.institucionId,
+    ambito: e.ambito,
+    revisadoEn: e.revisadoEn ? e.revisadoEn.toISOString() : null,
+    // Bloque E (T22): la versión de un colegio y si su original cambió después.
+    origenMaestroId: e.origenMaestroId,
+    originalActualizado: e.origenMaestroId ? maestraActualizada({ creadoEn: e.creadoEn }, e.origenMaestro) : false,
   }));
 
   return (
@@ -107,6 +123,7 @@ export default async function PaginaEjercicios() {
           temas={temasVista}
           ejercicios={ejerciciosVista}
           puedeEditar={puedeEditar}
+          rol={sesion?.user?.rol}
         />
       </main>
     </div>

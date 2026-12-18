@@ -8,6 +8,12 @@ Este repositorio contiene la migración del prototipo Node.js/Express a la
 arquitectura del PMV 1 —**Next.js (App Router) + TypeScript + PostgreSQL**— y,
 sobre ella, el **MVP 2**.
 
+> **PMV 3 (rama `feat/pmv3-staging`)**: catálogo maestro y bancos privados por
+> docente, editor de procedimientos con Gemini y verificación de pasos, pizarra
+> interactiva con profesor 3D y láser, y tutoría adaptativa con reportes PDF/Excel.
+> Índice y cómo ejecutarlo: [`ENTREGA_PMV3.md`](ENTREGA_PMV3.md) · piloto manual:
+> [`GUIA_PILOTO_PMV3.md`](GUIA_PILOTO_PMV3.md).
+>
 > **Estado: PMV 1 completo · MVP 2 HITO 1 completo.**
 >
 > El PMV 1 entregó la fundación, la persistencia, el control de roles, el
@@ -136,7 +142,9 @@ comprobarlos.
 
 #### A. Flujo funcional: registro → diagnóstico → nivel → persistencia
 
-1. Entra en `/registro` y crea una cuenta de estudiante.
+1. Como administrador, crea una cuenta de estudiante en `/admin/usuarios`
+   (el registro público está cerrado: las cuentas sólo las asigna el colegio)
+   y entra con ella en `/login`.
 2. Al terminar entras directamente en la **evaluación diagnóstica** (5 preguntas).
 3. Responde y pulsa *Terminar evaluación*: el servidor corrige, aplica la regla
    de corte (0-2 Básico · 3-4 Intermedio · 5 Avanzado) y muestra el **nivel**.
@@ -223,9 +231,12 @@ No hay que ejecutar nada a mano. El `package.json` define un script
 prisma generate && prisma migrate deploy && seed && next build
 ```
 
-Es decir: cada despliegue aplica las migraciones pendientes y siembra los datos
-base antes de compilar. La semilla es idempotente, así que repetirla en cada
-despliegue no duplica nada.
+Es decir: cada despliegue aplica las migraciones pendientes y corre la semilla
+antes de compilar. En el despliegue va con `--despliegue`: en una base **nueva**
+(sin usuarios) siembra todo; en una base **en uso** sólo sincroniza el banco del
+diagnóstico, y no vuelve a crear ni a publicar temas, reglas, ejercicios,
+colegios ni cuentas de demostración que el administrador haya borrado o
+archivado. `npm run db:seed` (sin la opción) sigue sembrando todo.
 
 > Por eso **`DIRECT_URL` es obligatoria**, no opcional: `prisma migrate deploy`
 > no puede migrar a través del pooler y usa la conexión directa. Si falta, el
@@ -274,6 +285,10 @@ y así está anotado para el Paso 4.
 | `GEMINI_API_KEY`  | No          | Sin ella, la IA funciona en **modo demostración** (LSG simulado).      |
 | `GEMINI_MODEL`    | No          | Por defecto `gemini-2.5-flash-lite`, con fallback automático.           |
 | `BASE_URL`        | No          | URL contra la que corre la suite de QA. Por defecto `localhost:3000`.  |
+| `SUPABASE_URL`    | No          | Con `SUPABASE_SERVICE_ROLE_KEY`, guarda los logos de los colegios y las imágenes de apoyo en Supabase Storage. |
+| `SUPABASE_SERVICE_ROLE_KEY` | No | Clave `service_role` de Supabase (secreta, sólo servidor).            |
+| `SUPABASE_BUCKET_LOGOS` | No    | Bucket de los logos; por defecto `logos` (se crea solo). Sin Supabase, los logos van a la base de datos. |
+| `SUPABASE_BUCKET_IMAGENES` | No | Bucket de las imágenes de apoyo de Procedimientos y Ejercicios (PNG/JPG/WebP, máx. 2 MB); por defecto `imagenes` (se crea solo). Sin Supabase, van a la base de datos. |
 
 Todas están documentadas con más detalle en [`.env.example`](.env.example).
 
@@ -435,8 +450,11 @@ auth.ts / auth.config.ts / middleware.ts    Autenticación y RBAC
 14 tablas en cuatro bloques (ver [`prisma/schema.prisma`](prisma/schema.prisma)):
 
 **Usuarios y roles**
-`usuarios` con RBAC jerárquico de cuatro perfiles: `ESTUDIANTE`, `DOCENTE`,
-`DIRECTOR` y `SUPERADMIN` (el `ADMIN` del PMV 1, renombrado sin perder cuentas).
+`usuarios` con RBAC jerárquico de cinco perfiles: `ESTUDIANTE`, `DOCENTE`,
+`GESTOR`, `DIRECTOR` y `SUPERADMIN` (el `ADMIN` del PMV 1, renombrado sin perder
+cuentas). `GESTOR` es el gestor académico de un colegio (`/gestor`): crea aulas,
+registra docentes y matricula o importa alumnos, sin acceso a calificaciones,
+progreso ni libretas.
 
 **Perfil académico**
 `perfiles_estudiante` (ciclo, grado, nivel vigente y metadatos de contexto que
@@ -463,10 +481,11 @@ Esa combinación no utiliza las tablas `Account`/`Session`/`VerificationToken`
 del adaptador de base de datos, así que no están en el esquema: no son tablas
 muertas, sencillamente no intervienen.
 
-El registro público crea **siempre** usuarios `ESTUDIANTE`. El rol nunca se
-acepta desde el cuerpo de la petición: un registro abierto que permita elegir
-`ADMIN` es una escalada de privilegios servida en bandeja. Los perfiles docente
-y administrador los crea la semilla o un administrador.
+El registro público está **cerrado** sin excepción (T10): `/registro` lleva a
+`/login?aviso=registro-cerrado` y `/api/registro` responde 410 sin leer el
+cuerpo ni tocar la base. No hay variable, cabecera ni modo que lo reabra. Las
+cuentas las crea el administrador (`/admin/usuarios`) o el gestor académico del
+colegio; el rol nunca se acepta de quien no está autorizado a asignarlo.
 
 ---
 
