@@ -21,6 +21,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 import { BASE_URL as BASE, exigirServidor } from "./base-url.mjs";
 import { iniciarSesion } from "./sesion.mjs";
@@ -73,7 +74,7 @@ async function limpiar() {
   const aulas = await prisma.aula.findMany({ where: { institucionId: { in: colegios.map((c) => c.id) } }, select: { id: true } });
   const usuarios = await prisma.usuario.findMany({ where: { email: { startsWith: PREFIJO } }, select: { id: true } });
   const matriculas = await prisma.matricula.findMany({ where: { aulaId: { in: aulas.map((a) => a.id) } }, select: { id: true } });
-  await prisma.logAuditoria.deleteMany({ where: { entidadId: { in: [...usuarios.map((u) => u.id), ...matriculas.map((m) => m.id)] } } });
+  await prisma.logAuditoria.deleteMany({ where: { entidadId: { in: [...usuarios.map((u) => u.id), ...matriculas.map((m) => m.id), ...aulas.map((a) => a.id)] } } });
   await prisma.usuario.deleteMany({ where: { id: { in: usuarios.map((u) => u.id) } } });
   await prisma.aula.deleteMany({ where: { id: { in: aulas.map((a) => a.id) } } });
   await prisma.institucion.deleteMany({ where: { id: { in: colegios.map((c) => c.id) } } });
@@ -227,6 +228,64 @@ try {
   const textoTope = await avisoTope.innerText();
   const creadosTope = await prisma.usuario.count({ where: { email: { in: [correo("dos"), correo("tres")] } } });
   check("2 + 2 alumnos con máximo 3: la pantalla lo avisa y no crea a nadie", creadosTope === 0, `${textoTope} · creados ${creadosTope}`);
+
+  console.log("\n · Plantilla CSV con DNI (21-12-2026)");
+  const [plantilla] = await Promise.all([pagina.waitForEvent("download"), tarjeta.getByRole("button", { name: "Descargar plantilla" }).click()]);
+  const rutaPlantilla = path.join(carpeta, "plantilla.csv");
+  await plantilla.saveAs(rutaPlantilla);
+  const textoPlantilla = (await import("node:fs")).readFileSync(rutaPlantilla, "utf8").replace(/^\uFEFF/, "");
+  check("la plantilla trae Nombre, Correo, DNI, Contraseña y Aula, en ese orden", textoPlantilla.split(/\r?\n/)[0] === "Nombre;Correo;DNI;Contraseña;Aula", textoPlantilla.split(/\r?\n/)[0]);
+  const plantillaImportable = path.join(carpeta, "plantilla-propia.csv");
+  writeFileSync(plantillaImportable, `Nombre;Correo;DNI;Contraseña;Aula\nQA Dni;${correo("dni")};7${String(Date.now()).slice(-7)};;\n`);
+  // Hay plaza para uno (Ana y Luis ocupan 2 de 3).
+  await tarjeta.locator("#importar-archivo").setInputFiles(plantillaImportable);
+  await tarjeta.getByTestId("importar-alumnos").click();
+  await pagina.waitForFunction(() => /Importación terminada/.test(document.querySelector("[data-testid=importar-alumnos-admin] [role=status]")?.textContent ?? ""), null, { timeout: 60_000 });
+  const conDni = await prisma.usuario.findUnique({ where: { email: correo("dni") }, select: { dni: true } });
+  check("…y un archivo con esa cabecera se importa con su DNI", /^7\d{7}$/.test(conDni?.dni ?? ""), JSON.stringify(conDni));
+
+  console.log("\n · Renombrar un aula (21-12-2026)");
+  const filaB = pagina.locator("tr", { hasText: aulaB.codigoAcceso }).first(); // el código no cambia al editar el nombre
+  await filaB.getByTestId("renombrar-aula").click();
+  await filaB.getByTestId("nombre-aula-nuevo").fill("QA Carga 1.º B Secundaria");
+  await filaB.getByTestId("guardar-nombre-aula").click();
+  await pagina.locator("text=QA Carga 1.º B Secundaria").first().waitFor({ timeout: 30_000 });
+  const renombrada = await prisma.aula.findUnique({ where: { id: aulaB.id }, select: { nombre: true, codigoAcceso: true } });
+  check("el administrador renombra el aula desde la tabla", renombrada?.nombre === "QA Carga 1.º B Secundaria" && renombrada.codigoAcceso === aulaB.codigoAcceso, JSON.stringify(renombrada));
+  const logRenombre = await prisma.logAuditoria.findFirst({ where: { entidadId: aulaB.id, accion: "AULA_RENOMBRADA" } });
+  check("…y queda en Auditoría con el nombre anterior", logRenombre?.datosPrevios?.nombre === "QA Carga 1B" && logRenombre?.datosNuevos?.nombre === "QA Carga 1.º B Secundaria", JSON.stringify(logRenombre));
+  const vacio = await fetch(`${BASE}/api/admin/aulas/${aulaB.id}`, { method: "PATCH", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify({ nombre: "   " }) });
+  check("un nombre vacío no se acepta (400)", vacio.status === 400, String(vacio.status));
+
+  // El gestor del colegio también renombra, sólo aulas de SU colegio.
+  const claveGestor = "Gestor-QA-2026";
+  await prisma.usuario.create({ data: { email: correo("gestor"), nombre: "QA Gestor", rol: "GESTOR", institucionId: colegio.id, passwordHash: await bcrypt.hash(claveGestor, 10) } });
+  const cookieGestor = await iniciarSesion(BASE, correo("gestor"), claveGestor);
+  check("sesión del gestor del colegio", Boolean(cookieGestor));
+  const patchGestor = (id, cuerpo) => fetch(`${BASE}/api/gestor/aulas/${id}`, { method: "PATCH", headers: { cookie: cookieGestor, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const rg = await patchGestor(aulaA.id, { nombre: "QA Carga 1.º A Secundaria" });
+  const aulaARen = await prisma.aula.findUnique({ where: { id: aulaA.id }, select: { nombre: true } });
+  check("el gestor renombra un aula de su colegio (200)", rg.status === 200 && aulaARen?.nombre === "QA Carga 1.º A Secundaria", `${rg.status} ${aulaARen?.nombre}`);
+  const logGestor = await prisma.logAuditoria.findFirst({ where: { entidadId: aulaA.id, accion: "AULA_RENOMBRADA" } });
+  check("…queda en Auditoría («por: GESTOR», con el nombre anterior)", logGestor?.datosPrevios?.nombre === "QA Carga 1A" && logGestor?.datosNuevos?.por === "GESTOR", JSON.stringify(logGestor));
+  const ajenaGestor = await patchGestor(aulaAjena.id, { nombre: "Intruso" });
+  check("…pero no un aula de otro colegio (404)", ajenaGestor.status === 404 && (await prisma.aula.findUnique({ where: { id: aulaAjena.id } }))?.nombre === "QA Carga ajena", String(ajenaGestor.status));
+  const paginaGestor = await (await navegador.newContext({ viewport: { width: 1360, height: 900 } })).newPage();
+  paginaGestor.setDefaultNavigationTimeout(120_000);
+  await paginaGestor.context().addCookies(cookieGestor.split(";").map((par) => {
+    const [nombre, ...resto] = par.trim().split("=");
+    return { name: nombre, value: resto.join("="), url: BASE };
+  }));
+  await paginaGestor.goto(`${BASE}/gestor`, { waitUntil: "networkidle" });
+  const filaGestor = paginaGestor.locator("[data-testid=aula-gestor]", { hasText: aulaA.codigoAcceso });
+  await filaGestor.getByTestId("renombrar-aula").click();
+  await filaGestor.getByTestId("nombre-aula-nuevo").fill("QA Carga Primero A");
+  await filaGestor.getByTestId("nombre-aula-nuevo").press("Enter");
+  await paginaGestor.locator("text=Aula renombrada: QA Carga Primero A.").waitFor({ timeout: 30_000 });
+  check("en el panel del gestor, el lápiz renombra el aula (Intro guarda)", (await prisma.aula.findUnique({ where: { id: aulaA.id } }))?.nombre === "QA Carga Primero A");
+  await paginaGestor.close();
+  const csvGestor = await fetch(`${BASE}/gestor`, { headers: { cookie: cookieGestor } });
+  check("el panel del gestor responde", csvGestor.status === 200, String(csvGestor.status));
 
   console.log("\n · Estado: el catálogo explica qué es");
   await pagina.goto(`${BASE}/admin`, { waitUntil: "networkidle" });

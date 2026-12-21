@@ -5,6 +5,7 @@ import { GraduationCap, Palette, School, Users } from "lucide-react";
 
 import { EditorMarca } from "@/components/colegio/editor-marca";
 import { ImportarAlumnos } from "@/components/alumnos/importar-alumnos";
+import { NombreAulaEditable } from "@/components/aulas/nombre-editable";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -209,7 +210,16 @@ function PestanaAulas({ datos, pendiente, ejecutar }: { datos: ResumenGestor; pe
                 {datos.aulas.map((a) => (
                   <tr key={a.id} className={cn("border-t", !a.activa && "opacity-60")} data-testid="aula-gestor">
                     <td className="py-2">
-                      <span className="font-medium">{a.nombre}</span>
+                      <NombreAulaEditable
+                        nombre={a.nombre}
+                        deshabilitado={pendiente}
+                        guardar={(nombre) =>
+                          ejecutar(
+                            () => pedir(`/api/gestor/aulas/${a.id}`, { metodo: "PATCH", cuerpo: { nombre } }),
+                            `Aula renombrada: ${nombre}.`,
+                          )
+                        }
+                      />
                       <span className="block text-xs text-muted-foreground">
                         {a.etapa ? `${ETAPAS.find((e) => e.valor === a.etapa)?.nombre} · ${etiquetaCurso(a.etapa, a.grado)}` : `Grado ${a.grado}`} · Sección {a.seccion}
                       </span>
