@@ -240,6 +240,13 @@ try {
   const rutaInforme = path.join(temporal, "informe.json");
   await informe.saveAs(rutaInforme);
   check("el informe del armado se descarga aparte", /capitulo-42-informe-armado\.json$/.test(informe.suggestedFilename()));
+  // Informe del cliente: el informe descargado decía 17 «revision_humana_pendiente»
+  // aunque su paquete ya estaba revisado.
+  const inf = JSON.parse((await import("node:fs")).readFileSync(rutaInforme, "utf8")).informe;
+  check("el informe descargado no contradice la revisión (sin «revision_humana_pendiente», con nota)",
+    inf && !inf.hallazgos.some((h) => h.codigo === "revision_humana_pendiente") && typeof inf.nota === "string" &&
+    inf.resumen.errores === inf.hallazgos.filter((h) => h.severidad === "error").length,
+    JSON.stringify(inf?.resumen));
 
   await pagina.getByTestId("enviar-vista-previa").click();
   await pagina.waitForURL(/\/admin\/importar\?desde=libro$/);

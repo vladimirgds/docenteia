@@ -95,3 +95,19 @@ escriba.
 | `ingesta/tests/test_potenciacion_t24.py` | 30 (capítulo de potenciación inventado, sin texto del libro) |
 | `qa/t23-subir-libro-navegador.mjs` | 42 (punta a punta, servicio en modo grabado) |
 | `qa/admin-importar-alumnos-navegador.mjs` | 37 (incluye plantilla con DNI y renombrar aulas) |
+
+## Segundo informe del cliente (Potenciación I en staging, 21-12-2026)
+
+| Hallazgo | Causa | Cambio |
+|---|---|---|
+| 17 errores `revision_humana_pendiente` en el informe aunque el paquete estaba revisado | El informe descargado llevaba la validación hecha **al armar**, antes de la revisión | «Descargar informe del armado» quita los avisos de revisión ya resueltos, recalcula `ok`/totales y añade `nota`. El paquete en sí era importable (D5 es advertencia) |
+| 0 ejercicios Básico (advertencia D5) | Una potencia con exponente 0 o negativo, o con base fracción, contaba como Intermedio | `aritmetica.es_potencia_directa`: una sola potencia de un número o de una fracción de números es **Básico** |
+| Título «… elevado a la» | Corte a 8 palabras | Si la frase es larga, el título se toma de la forma de la expresión (`_titulo_procedimiento`) |
+| Título «1» | Viñeta numerada «1.» | Se quitan viñetas; un título sin dos palabras reales usa el de la expresión |
+| «Potencias de siete» con otra fórmula | Se tomaban ejemplos de páginas lejanas | Ejemplos sólo de la misma página o la siguiente; se prefieren los que usan los números que nombra la regla; si ninguno, aviso en la revisión |
+| `formula_katex` = `ejemplo_katex` | Una sola igualdad | El ejemplo es una variante calculada (conserva los números que nombra la regla) |
+| «Pero también:.» en la introducción | Frase que anuncia una lista | Se omiten oraciones que terminan en «:» o con menos de 3 palabras |
+| `^(2)` en `formula_respuesta` | — | Es la sintaxis del evaluador de la app (`evaluarFormula` admite `^`); el validador verificó 178 combinaciones. Sin cambio |
+| Resultados fraccionarios en la pizarra | `1/4` | `\frac{1}{4}` |
+
+Pruebas: `tests/test_potenciacion_t24.py` (36), T23 navegador (43).
