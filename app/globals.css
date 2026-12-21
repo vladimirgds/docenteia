@@ -1530,3 +1530,47 @@
     transition: none;
   }
 }
+
+/* ── ZONA DEL ALUMNO: PALETA VERDE (petición del cliente) ─────────────────────
+   El cliente eligió el verde para la vista del estudiante. Se aplica SÓLO
+   dentro de `.zona-alumno` (el layout de /estudiante): redefine las variables
+   de shadcn para que botones, tarjetas y campos de esa zona salgan verdes y
+   más redondeados, sin tocar las zonas de docente, director ni administración.
+   Al definirse en el propio contenedor, gana también a la marca del colegio
+   (`cssDeMarca`, que las pone en `html`), que en la zona del alumno se ve en
+   su logo y su nombre de la cabecera. */
+.zona-alumno {
+  --primary: 135 63% 33%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 134 57% 41%;
+  --secondary: 134 45% 95%;
+  --secondary-foreground: 138 60% 20%;
+  --accent: 134 45% 94%;
+  --accent-foreground: 138 60% 20%;
+  --muted: 134 30% 96%;
+  --muted-foreground: 215 16% 42%;
+  --border: 135 25% 88%;
+  --input: 135 25% 85%;
+  --radius: 1rem;
+  background:
+    radial-gradient(1200px 500px at 100% -10%, hsl(134 55% 92% / 0.9), transparent 60%),
+    radial-gradient(900px 400px at -10% 110%, hsl(134 55% 94% / 0.8), transparent 60%),
+    hsl(130 33% 98%);
+}
+
+/* Las tarjetas de la zona, con un poco de relieve verde. */
+.zona-alumno main .rounded-lg.border.bg-card {
+  box-shadow: 0 1px 2px hsl(140 40% 20% / 0.04), 0 12px 32px -18px hsl(140 50% 20% / 0.25);
+}
+
+/* Entrada suave de las tarjetas del panel (se apaga con movimiento reducido). */
+@keyframes za-sube {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.za-sube {
+  animation: za-sube 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .za-sube { animation: none; }
+}
