@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { Cabecera } from "@/components/cabecera";
 import { NavegacionAdmin } from "@/components/admin/navegacion";
 import { GestorAulasAdmin, type AulaAdminVista } from "@/components/admin/gestor-aulas";
+import { ImportarAlumnosAdmin } from "@/components/admin/importar-alumnos-admin";
 import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 import { prisma } from "@/lib/prisma";
 
@@ -82,6 +83,11 @@ export default async function PaginaAulasAdmin() {
             una y matricular alumnos es cosa del administrador; el docente titular sólo las visualiza.
           </p>
         </div>
+
+        <ImportarAlumnosAdmin
+          colegio={colegio ? { id: colegio.id, nombre: colegio.nombre } : null}
+          aulasActivas={aulasVista.filter((a) => a.activa).map((a) => ({ id: a.id, nombre: a.nombre }))}
+        />
 
         <GestorAulasAdmin aulas={aulasVista} instituciones={instituciones} docentes={docentes} />
       </main>

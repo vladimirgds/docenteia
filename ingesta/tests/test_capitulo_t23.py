@@ -429,6 +429,38 @@ def test_pagina_lee_con_el_modelo_y_limpia(pdf_bytes):
     assert modelo.paginas == [11]
 
 
+def test_pagina_clave_rechazada_devuelve_el_motivo_de_google(pdf_bytes):
+    """Si Google rechaza GEMINI_API_KEY, la pantalla recibe el motivo (no el texto de Google)."""
+    from extraccion.modelo import ConfigModelo, ModeloGemini
+
+    clave = "AIza" + "x" * 35
+    rechazo = json.dumps({"error": {"code": 400, "message": f"API key {clave} not valid. Please pass a valid API key.",
+                                    "status": "INVALID_ARGUMENT",
+                                    "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}]}})
+    modelo = ModeloGemini(ConfigModelo(clave=clave, modelo="gemini-x", origen_modelo="GEMINI_MODEL"),
+                          pedir=lambda *a: (403, rechazo.encode()), reintentos=1)
+    recorte, _ = libro.recortar_pdf(pdf_bytes, 1, 1)
+    estado, _, cuerpo = libro.pagina(environ("/libro/pagina", recorte, "pagina=1&numero=11"), entorno(), ContadorDiario(),
+                                     fabrica=lambda _: modelo)
+    assert estado.startswith("502")
+    assert json.loads(cuerpo) == {"error": "modelo", "codigo": "no_autorizado", "reintentable": False, "motivo": "API_KEY_INVALID"}
+    assert clave.encode() not in cuerpo and b"not valid" not in cuerpo
+
+
+@pytest.mark.parametrize("respuesta,motivo", [
+    ({"error": {"status": "PERMISSION_DENIED", "details": [{"reason": "SERVICE_DISABLED"}]}}, "SERVICE_DISABLED"),
+    ({"error": {"status": "PERMISSION_DENIED", "message": "Your API key was reported as leaked."}}, "CLAVE_FILTRADA"),
+    ({"error": {"status": "PERMISSION_DENIED"}}, "PERMISSION_DENIED"),
+    ({"error": {"status": "texto libre <script>", "details": [{"reason": "a" * 80}]}}, None),
+    ("no es json", None),
+])
+def test_motivo_rechazo_solo_codigos_seguros(respuesta, motivo):
+    from extraccion.modelo import motivo_rechazo
+
+    crudo = respuesta.encode() if isinstance(respuesta, str) else json.dumps(respuesta).encode()
+    assert motivo_rechazo(crudo) == motivo
+
+
 def test_pagina_respeta_el_tope_diario(pdf_bytes):
     recorte, _ = libro.recortar_pdf(pdf_bytes, 1, 1)
     contador = ContadorDiario()

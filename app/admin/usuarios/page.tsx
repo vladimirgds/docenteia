@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { auth } from "@/auth";
 import { Cabecera } from "@/components/cabecera";
@@ -35,6 +36,10 @@ export default async function PaginaUsuarios() {
             {colegio
               ? `El director, los docentes y los alumnos de ${colegio.nombre}: activa o suspende cuentas y reasigna roles.`
               : "Activa o suspende cuentas, reasigna roles y vincula docentes y directores a su institución."}
+          </p>
+          <p className="text-sm text-muted-foreground" data-testid="enlace-carga-masiva">
+            ¿Muchos alumnos a la vez? La carga masiva desde Excel o CSV está en{" "}
+            <Link href="/admin/aulas" className="font-medium underline">Aulas</Link>.
           </p>
         </div>
 

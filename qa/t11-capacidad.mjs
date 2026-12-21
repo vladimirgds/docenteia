@@ -56,7 +56,9 @@ const leer = (f) => readFileSync(path.join(RAIZ, f), "utf8").replace(/\r\n/g, "\
 console.log("\n · A. Estático: las cinco vías reservan plaza DENTRO de su transacción");
 const RUTAS = {
   "gestor/estudiantes": "app/api/gestor/estudiantes/route.ts",
-  "gestor/importar": "app/api/gestor/importar/route.ts",
+  // La carga masiva vive en lib/gestor/importar-alumnos.ts desde el 21-12-2026:
+  // la usan el gestor (gestor/importar) y el administrador (admin/importar-alumnos).
+  "gestor/importar": "lib/gestor/importar-alumnos.ts",
   "gestor/matriculas": "app/api/gestor/matriculas/route.ts",
   "admin/matriculas": "app/api/admin/matriculas/route.ts",
   "estudiante/unirse": "app/api/estudiante/unirse/route.ts",
@@ -68,6 +70,14 @@ for (const [nombre, f] of Object.entries(RUTAS)) {
   const escritura = Math.min(...["matricula.create", "usuario.createMany", "crearAlumno(tx", "matricularEnAula(tx"].map((k) => s.indexOf(k, tx)).filter((i) => i >= 0));
   check(`${nombre}: reservarCupo(tx, …) dentro de $transaction y antes de escribir`, tx >= 0 && reserva > tx && reserva < escritura);
   check(`${nombre}: CupoAgotadoError → 409`, /CupoAgotadoError\) return NextResponse\.json\(cuerpoCupoAgotado(Alumno)?\(e?\), \{ status: 409 \}\)/.test(s) || (nombre === "gestor/importar" && /instanceof CupoAgotadoError/.test(s) && /status: 409/.test(s)));
+}
+{
+  // Las dos rutas de carga masiva no escriben nada por su cuenta: delegan en
+  // importarAlumnos, que es la que reserva plaza dentro de la transacción.
+  for (const f of ["app/api/gestor/importar/route.ts", "app/api/admin/importar-alumnos/route.ts"]) {
+    const s = leer(f);
+    check(`${f}: delega en importarAlumnos y no escribe por su cuenta`, /return importarAlumnos\(\{/.test(s) && !/\.(create|createMany|createManyAndReturn|update|upsert|delete)\(/.test(s) && !/\$transaction/.test(s));
+  }
 }
 {
   // Ninguna otra escritura de matrícula fuera de esas vías (salvo borrados).
@@ -86,8 +96,8 @@ for (const [nombre, f] of Object.entries(RUTAS)) {
   };
   recorrer("app");
   recorrer("lib");
-  const esperados = ["app/api/admin/matriculas/route.ts", "app/api/estudiante/unirse/route.ts", "app/api/gestor/importar/route.ts", "lib/gestor/servidor.ts"];
-  check("sólo esas vías crean matrículas (admin/matriculas, unirse, gestor/importar y lib/gestor/servidor.ts)", JSON.stringify(crean.sort()) === JSON.stringify(esperados), crean.join(", "));
+  const esperados = ["app/api/admin/matriculas/route.ts", "app/api/estudiante/unirse/route.ts", "lib/gestor/importar-alumnos.ts", "lib/gestor/servidor.ts"];
+  check("sólo esas vías crean matrículas (admin/matriculas, unirse, lib/gestor/importar-alumnos.ts y lib/gestor/servidor.ts)", JSON.stringify(crean.sort()) === JSON.stringify(esperados), crean.join(", "));
   const usos = ["app/api/gestor/estudiantes/route.ts", "app/api/gestor/matriculas/route.ts"];
   check("matricularEnAula (no reserva plaza por sí sola) sólo se usa desde gestor/estudiantes y gestor/matriculas", JSON.stringify(usanMatricular.sort()) === JSON.stringify(usos), usanMatricular.join(", "));
   const migr = leer("prisma/migrations/20261209100000_instituciones_licencia/migration.sql");
