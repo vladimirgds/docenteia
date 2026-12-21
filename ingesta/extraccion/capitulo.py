@@ -50,8 +50,9 @@ VERSION_ENSAMBLADO = "capitulo-v1"
 MAX_METODOS = 5
 MAX_PROCEDIMIENTOS = 5
 MIN_PROCEDIMIENTOS = 3
-EJERCICIOS_FIJOS = 9   # ejercicios del libro en el banco (3 por nivel si hay)
-PLANTILLAS = 3         # plantillas parametrizadas, además
+EJERCICIOS_FIJOS = 9   # mínimo del banco (3 por nivel si hay)
+EJERCICIOS_MAX = 12    # el banco: ítems GENERADOS a partir de los del libro (anti-plagio)
+PLANTILLAS = 3         # mínimo de plantillas parametrizadas
 NIVELES = ("Básico", "Intermedio", "Avanzado")
 CODIGO_RAMA = {"Aritmética": "ARI", "Álgebra": "ALG", "Geometría": "GEO", "Trigonometría": "TRI"}
 _TITULOS_IGNORADOS = {"capitulo", "capítulo", "unidad", "tema", *(r.lower() for r in RAMAS), "algebra", "aritmetica",
@@ -446,6 +447,21 @@ class _Ejercicio:
 
 
 @dataclass
+class _Generado:
+    """Ítem del banco: plantilla o variante concreta; nunca el enunciado del libro."""
+    molde: _Ejercicio
+    plantilla: object | None          # A.Plantilla | EC.Plantilla
+    katex: str | None                 # variante concreta
+    respuesta: str | None
+    ecuacion: object | None = None
+    nodo: object | None = None
+
+    @property
+    def enunciado(self) -> str:
+        return self.plantilla.enunciado if self.plantilla is not None else self.katex
+
+
+@dataclass
 class _Ensamblador:
     datos: DatosCapitulo
     catalogo: CatalogoCNEB | None
@@ -788,14 +804,19 @@ class _Ensamblador:
                 break
         motivos: list[str] = []
         if ahora is None:
-            misma = [e for e in banco if e.ecuacion is not None and e.katex not in usados_en_ahora
-                     and e.katex != EC.katex(ec)]
-            if not misma:
+            # Una variante de otro ejercicio del libro (nunca su enunciado literal).
+            for e in banco:
+                if e.ecuacion is None or e.katex in usados_en_ahora or e.katex == EC.katex(ec):
+                    continue
+                v = EC.variante(e.ecuacion, 1)
+                if v is not None:
+                    usados_en_ahora.add(e.katex)
+                    ahora = v
+                    motivos.append("El «Ahora tú» es una variante de un ejercicio del libro: revísalo.")
+                    break
+            if ahora is None:
                 self.descartar(b.pagina, "ejemplo resuelto", "no se encontró un «Ahora tú» con respuesta exacta", EC.katex(ec))
                 return None
-            usados_en_ahora.add(misma[0].katex)
-            ahora = (misma[0].katex, EC.resolver(misma[0].ecuacion))
-            motivos.append("El «Ahora tú» es un ejercicio del banco: cámbialo si prefieres uno nuevo.")
         if b.respuesta:
             try:
                 if Fraction(re.sub(r"^\s*x\s*=\s*", "", b.respuesta).strip()) != EC.resolver(ec):
@@ -891,18 +912,21 @@ class _Ensamblador:
                     ahora = (variante, False)
                     break
             if ahora is None:
-                misma = [e for e in banco if e.nodo is not None and e.dificultad == A.dificultad(nodo0)
-                         and e.katex not in usados_en_ahora]
-                if misma:
-                    ahora = (misma[0].nodo, True)
-                    usados_en_ahora.add(misma[0].katex)
+                for e in banco:
+                    if e.nodo is None or e.dificultad != A.dificultad(nodo0) or e.katex in usados_en_ahora:
+                        continue
+                    v = next((x for x in (A.variar(e.nodo, d) for d in (1, 2, 3, -1)) if x is not None), None)
+                    if v is not None:
+                        ahora = (v, True)
+                        usados_en_ahora.add(e.katex)
+                        break
             if ahora is None:
                 self.descartar(b.pagina, "ejemplo resuelto", "no se encontró un «Ahora tú» con respuesta exacta", pasos[0][1])
                 continue
             variante, de_banco = ahora
             motivos = list(motivos)
             if de_banco:
-                motivos.append("El «Ahora tú» es un ejercicio del banco: cámbialo si prefieres uno nuevo.")
+                motivos.append("El «Ahora tú» es una variante de un ejercicio del libro: revísalo.")
             proc = {
                 "orden": len(procedimientos) + 1,
                 "titulo": titulo,
@@ -1007,52 +1031,90 @@ class _Ensamblador:
             c.dificultad = "Básico" if i < cortes[0] else "Intermedio" if i < cortes[1] else "Avanzado"
         self.niveles_relativos = True
 
-    def banco(self, candidatos: list[_Ejercicio]) -> tuple[list[_Ejercicio], list[_Ejercicio]]:
-        por_nivel = {n: [c for c in candidatos if c.dificultad == n] for n in NIVELES}
-        elegidos: list[_Ejercicio] = []
-        objetivo = EJERCICIOS_FIJOS // len(NIVELES)
-        for n in NIVELES:
-            elegidos.extend(por_nivel[n][:objetivo])
+    def generado(self, c: _Ejercicio) -> _Generado | None:
+        """Un ítem propio a partir de un ejercicio del libro (el molde).
+
+        Anti-plagio (decisión del cliente 2026-12-21): el enunciado del libro
+        nunca pasa al banco. Primero se intenta una plantilla `{a}`, `{b}`,
+        `{c}` cuyos valores excluyen los del libro; si la forma no admite
+        huecos, una variante concreta con otros números (respuesta exacta).
+        """
+        if c.ecuacion is not None:
+            p = EC.plantilla(c.ecuacion, sin_original=True)
+            if p is not None:
+                return _Generado(c, p, None, None)
+            for d in (1, 2, 3):
+                v = EC.variante(c.ecuacion, d)
+                if v is not None:
+                    return _Generado(c, None, v[0], A.formatear(v[1]), EC.analizar(v[0]))
+            return None
+        if c.nodo is None:
+            return None
+        p = A.plantilla(c.nodo, sin_original=True)
+        if p is not None:
+            return _Generado(c, p, None, None)
+        for enteros in (True, False):
+            for d in (1, 2, 3, -1, 4, 5, -2, 6):
+                v = A.variar(c.nodo, d, enteros=enteros)
+                if v is not None and abs(A.valor(v).denominator) <= 1000 and _fracciones_reducidas(A.a_katex(v)):
+                    return _Generado(c, None, A.a_katex(v), A.formatear(A.valor(v)), nodo=v)
+        return None
+
+    def banco(self, candidatos: list[_Ejercicio]) -> list[_Generado]:
+        """Hasta 12 ítems generados, repartidos en los tres niveles."""
+        generados: list[_Generado] = []
+        del_libro = {_compacto(c.katex) for c in candidatos}
+        vistos: set[str] = set()
         for c in candidatos:
-            if len(elegidos) >= EJERCICIOS_FIJOS:
+            g = self.generado(c)
+            if g is not None and g.plantilla is None and _compacto(g.enunciado) in del_libro:
+                g = None  # la variante coincide con otro ejercicio del libro
+            if g is None:
+                self.descartar(c.pagina, "ejercicio", "no admite una variante propia con respuesta exacta: "
+                               "el enunciado del libro no se copia (sólo sirve de molde)", c.katex)
+                continue
+            clave = _compacto(g.enunciado)
+            if clave in vistos:
+                self.descartar(c.pagina, "ejercicio", "da la misma plantilla que otro ejercicio del libro", c.katex)
+                continue
+            vistos.add(clave)
+            generados.append(g)
+        objetivo = EJERCICIOS_MAX // len(NIVELES)
+        elegidos: list[_Generado] = []
+        for n in NIVELES:
+            elegidos.extend([g for g in generados if g.molde.dificultad == n][:objetivo])
+        for g in generados:
+            if len(elegidos) >= EJERCICIOS_MAX:
                 break
-            if c not in elegidos:
-                elegidos.append(c)
-        elegidos.sort(key=lambda c: candidatos.index(c))
-        sobrantes = [c for c in candidatos if c not in elegidos]
-        return elegidos, sobrantes
+            if g not in elegidos:
+                elegidos.append(g)
+        elegidos.sort(key=lambda g: generados.index(g))
+        for g in generados:
+            if g not in elegidos:
+                self.descartar(g.molde.pagina, "ejercicio", f"sobra: el banco usa {EJERCICIOS_MAX} ejercicios generados",
+                               g.molde.katex)
+        return elegidos
 
-    def plantillas(self, sobrantes: list[_Ejercicio], elegidos: list[_Ejercicio],
-                   ejemplos: list[_Ejercicio] = ()) -> list[tuple[A.Plantilla, str, int]]:
-        salida = self._plantillas(sobrantes + elegidos)
-        if salida and all(len(p.variables) < 3 for p, _n, _e in salida):
-            # El cliente pide al menos una con {a}, {b}, {c} (T23). Si ningún
-            # ejercicio del banco la permite, se busca entre los ejemplos del libro
-            # (cap. 4: «5^{x-1} = 5^{6}» → «{a}^{x-{c}} = {a}^{{b}}»).
-            for c in list(sobrantes) + list(elegidos) + list(ejemplos):
-                p = EC.plantilla(c.ecuacion) if c.ecuacion is not None else (
-                    A.plantilla(c.nodo) if c.nodo is not None else None)
-                if p is not None and len(p.variables) >= 3 and all(p.enunciado != s[0].enunciado for s in salida):
-                    salida[-1] = (p, c.dificultad, c.ecuacion)
-                    break
-        return salida
-
-    def _plantillas(self, fuente: list[_Ejercicio]) -> list[tuple[A.Plantilla, str, int]]:
-        salida: list[tuple[A.Plantilla, str, int]] = []
-        niveles_usados: list[str] = []
-        # Primero una por nivel; después, las que falten.
-        for pasada in (0, 1):
-            for c in fuente:
-                if len(salida) >= PLANTILLAS:
-                    return salida
-                if (c.nodo is None and c.ecuacion is None) or (pasada == 0 and c.dificultad in niveles_usados):
-                    continue
-                p = EC.plantilla(c.ecuacion) if c.ecuacion is not None else A.plantilla(c.nodo)
-                if p is None or any(p.enunciado == s[0].enunciado for s in salida):
-                    continue
-                salida.append((p, c.dificultad, c.ecuacion))
-                niveles_usados.append(c.dificultad)
-        return salida
+    def con_tres_huecos(self, elegidos: list[_Generado], ejemplos: list[_Ejercicio]) -> None:
+        """El cliente pide al menos una plantilla con {a}, {b}, {c} (T23). Si
+        ninguna la tiene, se busca entre los ejemplos resueltos del libro
+        (cap. 4: «5^{x-1} = 5^{6}» → «{a}^{x-{c}} = {a}^{{b}}»)."""
+        if any(g.plantilla is not None and len(g.plantilla.variables) >= 3 for g in elegidos):
+            return
+        for c in ejemplos:
+            p = EC.plantilla(c.ecuacion, sin_original=True) if c.ecuacion is not None else (
+                A.plantilla(c.nodo, sin_original=True) if c.nodo is not None else None)
+            if p is None or len(p.variables) < 3 or any(_compacto(p.enunciado) == _compacto(g.enunciado) for g in elegidos):
+                continue
+            nuevo = _Generado(c, p, None, None)
+            if len(elegidos) >= EJERCICIOS_MAX or not elegidos:
+                # Reemplaza un ítem concreto del mismo nivel (o el último).
+                k = next((i for i, g in reversed(list(enumerate(elegidos)))
+                          if g.plantilla is None and g.molde.dificultad == c.dificultad), len(elegidos) - 1)
+                if elegidos:
+                    del elegidos[k]
+            elegidos.append(nuevo)
+            return
 
     def ejemplos_ecuacion(self, bloques: list[_Bloque]) -> list[_Ejercicio]:
         """Ecuaciones de los ejemplos resueltos (sólo como fuente de plantillas)."""
@@ -1074,50 +1136,63 @@ class _Ensamblador:
     def ejercicios(self, bloques: list[_Bloque], capacidad: str) -> tuple[list[dict], list[_Ejercicio]]:
         candidatos = self.candidatos(bloques)
         self.nivelar(candidatos)
-        elegidos, sobrantes = self.banco(candidatos)
-        for c in sobrantes:
-            self.descartar(c.pagina, "ejercicio", "sobra: el banco usa 9 ejercicios del libro y 3 plantillas", c.katex)
+        elegidos = self.banco(candidatos)
+        self.con_tres_huecos(elegidos, [c for c in candidatos if all(g.molde is not c for g in elegidos)]
+                             + self.ejemplos_ecuacion(bloques))
+        # Primero los concretos y luego las plantillas, cada grupo por nivel.
+        elegidos.sort(key=lambda g: (g.plantilla is not None, NIVELES.index(g.molde.dificultad)))
         lista: list[dict] = []
-        for c in elegidos:
-            ej = {
+        for g in elegidos:
+            c = g.molde
+            origen = (f"Generado a partir de un ejercicio del libro (pág. {c.pagina}), que sólo sirvió de molde: "
+                      if c.pagina else "Generado a partir de un ejemplo del libro, que sólo sirvió de molde: ")
+            motivos = [m for m in c.motivos if not m.startswith(("Se corrigió", "Enunciado parafraseado", "La respuesta impresa"))]
+            if c.grafico:
+                motivos.append("El ejercicio del libro tenía un gráfico: añade uno con los nuevos números si hace falta.")
+            if g.plantilla is not None:
+                p = g.plantilla
+                lista.append({
+                    "orden": len(lista) + 1,
+                    "dificultad": c.dificultad,
+                    "capacidad_asociada": capacidad,
+                    "es_plantilla": True,
+                    "enunciado_katex": p.enunciado,
+                    "grafico_svg": None,
+                    "variables": p.variables,
+                    "formula_respuesta": p.formula,
+                    "verificado_sympy": True,
+                    "pistas": EC.pistas(c.ecuacion) if c.ecuacion is not None else list(PISTAS_PLANTILLA),
+                    "formula_katex": p.enunciado,
+                    "locucion_avatar": ("Resuelve la ecuación de la pizarra con los números que te tocaron."
+                                        if c.ecuacion is not None else
+                                        "Calcula la expresión de la pizarra con los números que te tocaron."),
+                    "revision_humana": {"pendiente": True, "motivos": [
+                        origen + "revisa los valores de " + ", ".join("{" + n + "}" for n in p.variables)
+                        + " (ninguno es el del libro) y la clave."] + motivos},
+                })
+                continue
+            lista.append({
                 "orden": len(lista) + 1,
                 "dificultad": c.dificultad,
                 "capacidad_asociada": capacidad,
                 "es_plantilla": False,
-                "enunciado_katex": c.katex,
-                "grafico_svg": c.grafico,
-                "respuesta_correcta": c.respuesta,
-                "verificado_sympy": True,
-                "pistas": (EC.pistas(c.ecuacion) if c.ecuacion is not None else
-                           pistas_aritmeticas(c.nodo) if c.nodo is not None else list(PISTAS_GENERALES)),
-                "formula_katex": c.katex,
-                "locucion_avatar": (f"Resuelve: {EC.voz(c.ecuacion)}." if c.ecuacion is not None else
-                                    _voz_ejercicio(c.nodo) if c.nodo is not None else "Resuelve el ejercicio de la pizarra."),
-            }
-            if c.motivos:
-                ej["revision_humana"] = {"pendiente": True, "motivos": c.motivos}
-            lista.append(ej)
-        for p, nivel, ecuacion in self.plantillas(sobrantes, elegidos, self.ejemplos_ecuacion(bloques)):
-            lista.append({
-                "orden": len(lista) + 1,
-                "dificultad": nivel,
-                "capacidad_asociada": capacidad,
-                "es_plantilla": True,
-                "enunciado_katex": p.enunciado,
+                "enunciado_katex": g.enunciado,
                 "grafico_svg": None,
-                "variables": p.variables,
-                "formula_respuesta": p.formula,
+                "respuesta_correcta": g.respuesta,
                 "verificado_sympy": True,
-                "pistas": EC.pistas(ecuacion) if ecuacion is not None else list(PISTAS_PLANTILLA),
-                "formula_katex": p.enunciado,
-                "locucion_avatar": ("Resuelve la ecuación de la pizarra con los números que te tocaron."
-                                    if ecuacion is not None else
-                                    "Calcula la expresión de la pizarra con los números que te tocaron."),
+                "pistas": (EC.pistas(g.ecuacion) if g.ecuacion is not None else pistas_aritmeticas(g.nodo)),
+                "formula_katex": g.enunciado,
+                "locucion_avatar": (f"Resuelve: {EC.voz(g.ecuacion)}." if g.ecuacion is not None else _voz_ejercicio(g.nodo)),
                 "revision_humana": {"pendiente": True, "motivos": [
-                    "Plantilla generada a partir de un ejercicio del libro: revisa los valores de "
-                    + ", ".join("{" + n + "}" for n in p.variables) + "."]},
+                    origen + "esta variante usa otros números; revisa la clave."] + motivos},
             })
         return lista, candidatos
+
+
+def _fracciones_reducidas(katex: str) -> bool:
+    """«\\frac{2}{14}» no lo escribiría un docente: la variante se descarta."""
+    from math import gcd
+    return all(gcd(int(a), int(b)) == 1 for a, b in re.findall(r"\\frac\{(\d+)\}\{(\d+)\}", katex))
 
 
 def _compacto(texto: str) -> str:
