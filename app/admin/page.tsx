@@ -53,9 +53,13 @@ export default async function PanelAdmin() {
     { etiqueta: "Diagnósticos completados", valor: diagnosticos },
   ];
   const fichasCatalogo = [
-    { etiqueta: "Preguntas activas", valor: preguntas },
-    { etiqueta: "Nodos del árbol", valor: nodos },
-    { etiqueta: "Ejercicios en banco", valor: ejercicios },
+    // Pedido del cliente (21-12-2026): «he borrado toda información pero siguen
+    // apareciendo preguntas activas». Son el banco del test diagnóstico, que la
+    // semilla vuelve a cargar en cada despliegue: cada ficha dice qué es y que
+    // no depende de los usuarios ni de las aulas.
+    { etiqueta: "Preguntas del test diagnóstico", valor: preguntas, nota: "Fijas: vienen con la plataforma y se recargan en cada actualización." },
+    { etiqueta: "Temas del árbol de conocimiento", valor: nodos, nota: "Los temas base de la plataforma y los importados." },
+    { etiqueta: "Ejercicios en banco", valor: ejercicios, nota: "Los ejercicios del catálogo." },
   ];
 
   return (
@@ -87,14 +91,18 @@ export default async function PanelAdmin() {
           <h2 className="text-sm font-medium text-muted-foreground">
             Catálogo de contenidos{colegio ? " (compartido por todos los colegios)" : ""}
           </h2>
+          <p className="text-xs text-muted-foreground" data-testid="nota-catalogo">
+            El catálogo es de la plataforma, no de un colegio: eliminar usuarios o aulas no lo cambia.
+          </p>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {fichasCatalogo.map((f) => (
               <Card key={f.etiqueta}>
                 <CardHeader className="pb-2">
                   <CardDescription>{f.etiqueta}</CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-1">
                   <p className="text-3xl font-semibold tabular-nums">{f.valor}</p>
+                  <p className="text-xs text-muted-foreground">{f.nota}</p>
                 </CardContent>
               </Card>
             ))}
