@@ -378,6 +378,16 @@ def es_potencia_directa(nodo: object) -> bool:
     return isinstance(nodo, Potencia) and _es_numero_o_fraccion(nodo.base)
 
 
+def puntaje(nodo: object) -> int:
+    """Cuánto trabajo pide una expresión, para ordenar ejercicios del mismo
+    capítulo: cada operación suma; productos, potencias y signos de colección
+    pesan más; bases negativas y exponentes 0 o negativos, un poco más."""
+    e = estructura(nodo)
+    negativas = sum(1 for p in _potencias(nodo) if valor(p.base) < 0)
+    return (e.sumas_restas + 2 * e.productos + 2 * e.potencias + 3 * e.profundidad
+            + e.exponentes_especiales + negativas)
+
+
 def dificultad(nodo: object) -> str:
     """Básico: sólo sumas y restas sin anidar. Intermedio: jerarquía o un nivel
     de signos de colección. Avanzado: signos anidados o muchas operaciones."""

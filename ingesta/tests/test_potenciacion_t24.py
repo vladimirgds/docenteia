@@ -268,3 +268,50 @@ def test_metodo_con_un_solo_ejemplo_usa_una_variante(segundo):
     assert negativo["locucion_avatar"].endswith("da un cuarto."), negativo
     siete = next(m for m in segundo.paquete["metodos"] if m["titulo"].startswith("Potencias de siete"))
     assert "7" in siete["ejemplo_katex"], siete
+
+
+# ─── tercer informe (21-12-2026, noche): con el capítulo REAL seguía «0 básico» ─
+# En el libro, todos los ejercicios de práctica combinan 3–5 potencias; la
+# clasificación fija los dejaba en Intermedio/Avanzado. Ejercicios INVENTADOS
+# con esa forma: los niveles se reparten dentro del capítulo.
+
+def paginas_todo_combinado() -> list[dict]:
+    p6 = {"pagina": 6, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("titulo", "POTENCIACIÓN I"),
+        bloque("regla", "Exponente Cero", katex="a^{0} = 1"),
+        bloque("ejemplo_resuelto", "Ejemplos:", katex="(4)^{0} = 1"),
+        bloque("ejemplo_resuelto", "Ejemplos:", katex="(-9)^{0} = 1"),
+    ]}
+    p9 = {"pagina": 9, "tipo_pagina": "evaluacion", "descartado": [], "bloques": [
+        bloque("ejercicio", "Calcula:", katex=k, alternativas=True) for k in (
+            "3^{4} + 5^{2} + 3(-4)", "4^{0} + 4^{1} + 4^{2} + 4^{3}", "-3^{4} + 2^{5} - 7^{1}",
+            "(-1)^{7} + 3^{3} - 2^{2} - 6^{0}", "5^{0} - 2^{5} + 3^{4}", "(-5)^{2} + (-3)^{2} + (-2)^{3}",
+            "(-10)^{2} - (-8)^{2} - (-6)^{2}", "2^{5} - (2^{2} + 2^{3} + 2^{4})",
+            "(-3)^{2} + (-4)^{2} + (-6)^{2} + (-7)^{2} - 9^{2}", "2^{3} + 3^{3} + 5^{3} + 6^{3} - 11^{2}",
+        )
+    ]}
+    return [p6, p9]
+
+
+def test_capitulo_todo_combinado_reparte_los_tres_niveles():
+    b = armar_capitulo(paginas_todo_combinado(), DatosCapitulo(numero=2), cargar_catalogo(CATALOGO), POLITICA)
+    niveles = b.resumen["ejercicios_por_nivel"]
+    assert all(niveles[n] >= 3 for n in ("Básico", "Intermedio", "Avanzado")), niveles
+    assert b.resumen["niveles_relativos"] is True
+    assert not [h for h in b.informe["hallazgos"] if h["codigo"] == "conteo_insuficiente" and h["ruta"] == "$.ejercicios"]
+    assert any("de más sencillo a más largo" in m for m in b.paquete["unidad"]["revision_humana"]["motivos"])
+    por_texto = {e["enunciado_katex"]: e["dificultad"] for e in b.paquete["ejercicios"] if not e["es_plantilla"]}
+    assert por_texto.get("3^{4} + 5^{2} + 3(-4)") == "Básico", por_texto
+    assert por_texto.get("(-3)^{2} + (-4)^{2} + (-6)^{2} + (-7)^{2} - 9^{2}") == "Avanzado", por_texto
+
+
+def test_un_nivel_corto_tambien_se_reparte(borrador):
+    """El primer capítulo inventado tenía sólo 2 Avanzado: también se reparte."""
+    assert all(borrador.resumen["ejercicios_por_nivel"][n] >= 3 for n in ("Básico", "Intermedio", "Avanzado"))
+
+
+def test_metodo_de_dos_palabras_tiene_dos_oraciones():
+    b = armar_capitulo(paginas_todo_combinado(), DatosCapitulo(numero=2), cargar_catalogo(CATALOGO), POLITICA)
+    cero = b.paquete["metodos"][0]
+    assert cero["explicacion_avatar"].count(".") >= 2, cero
+    assert not [h for h in b.informe["hallazgos"] if "explicacion_avatar" in h["ruta"]]
