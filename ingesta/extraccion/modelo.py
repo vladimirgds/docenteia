@@ -31,10 +31,36 @@ REINTENTOS = 3
 class ErrorModelo(RuntimeError):
     """Fallo al llamar al modelo. `codigo` es estable; el mensaje no lleva secretos."""
 
-    def __init__(self, codigo: str, mensaje: str, reintentable: bool = False):
+    def __init__(self, codigo: str, mensaje: str, reintentable: bool = False, motivo: str | None = None):
         super().__init__(mensaje)
         self.codigo = codigo
         self.reintentable = reintentable
+        # Motivo de Google cuando rechaza la clave (p. ej. API_KEY_INVALID,
+        # SERVICE_DISABLED). Sólo letras mayúsculas y «_»: nunca texto libre.
+        self.motivo = motivo
+
+
+def motivo_rechazo(crudo: bytes) -> str | None:
+    """Extrae de una respuesta 401/403 de Google un motivo estable y seguro.
+
+    Mira `error.details[].reason` (ErrorInfo) y, si no hay, `error.status`.
+    Una clave bloqueada por filtración se marca `CLAVE_FILTRADA`. No copia el
+    mensaje de Google: sólo un código de la forma `[A-Z_]{1,60}`.
+    """
+    try:
+        error = (json.loads(crudo) or {}).get("error") or {}
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(error, dict):
+        return None
+    if "leaked" in str(error.get("message") or "").lower():
+        return "CLAVE_FILTRADA"
+    candidatos = [d.get("reason") for d in (error.get("details") or []) if isinstance(d, dict)]
+    candidatos.append(error.get("status"))
+    for c in candidatos:
+        if isinstance(c, str) and 0 < len(c) <= 60 and all(ch.isupper() or ch == "_" for ch in c):
+            return c
+    return None
 
 
 @dataclass(frozen=True)
@@ -154,7 +180,9 @@ class ModeloGemini:
                 ultimo = ErrorModelo("cuota_o_servicio" if estado == 429 else "servicio", f"el modelo respondió HTTP {estado}", reintentable=True)
                 continue
             if estado in (401, 403):
-                raise ErrorModelo("no_autorizado", f"el modelo rechazó la clave (HTTP {estado})")
+                motivo = motivo_rechazo(crudo)
+                raise ErrorModelo("no_autorizado", f"el modelo rechazó la clave (HTTP {estado}, {motivo or 'sin motivo'})",
+                                  motivo=motivo)
             if estado == 404:
                 raise ErrorModelo("modelo_inexistente", f"el modelo «{self.config.modelo}» no existe (HTTP 404)")
             raise ErrorModelo("http", f"el modelo respondió HTTP {estado}")

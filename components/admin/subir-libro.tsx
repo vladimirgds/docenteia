@@ -96,9 +96,30 @@ interface Borrador {
   } | null;
 }
 
+/**
+ * Google rechazó la clave de Gemini del servicio de ingesta (HTTP 401/403).
+ * No es un fallo del PDF ni del permiso de esta pantalla: hay que revisar
+ * GEMINI_API_KEY en el servicio. `motivo` es el código que dio Google.
+ */
+function textoClaveRechazada(motivo: unknown): string {
+  const causas: Record<string, string> = {
+    API_KEY_INVALID: "la clave no es válida (puede haberse borrado, cambiado o copiado incompleta)",
+    CLAVE_FILTRADA: "Google bloqueó la clave porque la detectó publicada; hay que crear una nueva",
+    SERVICE_DISABLED: "la «Generative Language API» no está activada en el proyecto de Google de esa clave",
+    API_KEY_SERVICE_BLOCKED: "la clave tiene restricciones que no permiten usar la API de Gemini",
+    API_KEY_IP_ADDRESS_BLOCKED: "la clave sólo admite ciertas IP y la del servicio no está entre ellas",
+    API_KEY_HTTP_REFERRER_BLOCKED: "la clave sólo admite ciertos sitios web; un servidor no envía sitio web",
+    PERMISSION_DENIED: "la clave no tiene permiso para este modelo",
+  };
+  const m = typeof motivo === "string" ? motivo : "";
+  const causa = causas[m] ?? (m ? `motivo de Google: ${m}` : "Google no indicó el motivo");
+  return `Google rechazó la clave de Gemini del servicio de ingesta (${causa}). Revisa GEMINI_API_KEY en el servicio y vuelve a procesar.`;
+}
+
 async function errorDe(r: Response): Promise<string> {
   const cuerpo = await r.json().catch(() => null);
   const codigo = cuerpo?.error ? String(cuerpo.error) : `HTTP ${r.status}`;
+  if (codigo === "modelo" && cuerpo?.codigo === "no_autorizado") return textoClaveRechazada(cuerpo?.motivo);
   const textos: Record<string, string> = {
     piloto_deshabilitado: "La lectura con IA está apagada en el servicio (INGESTA_PILOTO_HABILITADO).",
     no_autorizado: "El permiso caducó. Vuelve a pulsar «Procesar capítulo».",

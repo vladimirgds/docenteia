@@ -274,8 +274,11 @@ def pagina(environ: dict, entorno: dict, contador: ContadorDiario,
         r = modelo.leer_pagina(png, instrucciones_para(numero))
     except ErrorModelo as e:
         registro.update({"resultado": f"error:{e.codigo}", "segundos": round(reloj() - inicio, 1)})
+        fallo: dict = {"error": "modelo", "codigo": e.codigo, "reintentable": e.reintentable}
+        if getattr(e, "motivo", None):
+            registro["motivo"] = fallo["motivo"] = e.motivo
         print(f"[libro] pagina {json.dumps(registro)}", file=sys.stderr)
-        return _json("502 Bad Gateway", {"error": "modelo", "codigo": e.codigo, "reintentable": e.reintentable})
+        return _json("502 Bad Gateway", fallo)
     uso = {"entrada": r.uso.entrada, "salida": r.uso.salida, "razonamiento": r.uso.razonamiento, "total": r.uso.total}
     registro.update({"modelo": r.modelo, **uso, "segundos": round(reloj() - inicio, 1)})
     datos: dict = {"pagina": numero, "modelo": r.modelo, "uso": uso, "segundos": registro["segundos"]}
