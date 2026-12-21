@@ -278,6 +278,24 @@ def _es_resultado(nodo: object) -> bool:
             and isinstance(nodo.izq, A.Numero) and isinstance(nodo.der, A.Numero))
 
 
+def _factores_iguales(nodo: object) -> bool:
+    """¿Hay un producto de 3 o más factores iguales, como (3)(3)(3)(3)?"""
+    def factores(n: object) -> list[object] | None:
+        if isinstance(n, A.Binaria) and n.op == "*":
+            izq, der = factores(n.izq), factores(n.der)
+            return (izq or [n.izq]) + (der or [n.der])
+        return None
+
+    def recorrer(n: object) -> bool:
+        f = factores(n)
+        if f and len(f) >= 3 and len({A.valor(x) for x in f}) == 1:
+            return True
+        hijos = [getattr(n, k) for k in ("izq", "der", "hijo", "base") if hasattr(n, k)]
+        return any(recorrer(h) for h in hijos)
+
+    return recorrer(nodo)
+
+
 def _titulo_procedimiento(nodo: object) -> str:
     e = A.estructura(nodo)
     if e.potencias:
@@ -293,7 +311,12 @@ def _titulo_procedimiento(nodo: object) -> str:
             return "Producto de potencias de igual base"
         if e.sumas_restas or e.productos or e.profundidad:
             return "Operaciones combinadas con potencias"
+        p = A._potencias(nodo)[0]
+        if A.valor(p.base) < 0:
+            return f"Potencia de base negativa con exponente {'par' if p.exponente % 2 == 0 else 'impar'}"
         return "Calcular una potencia"
+    if _factores_iguales(nodo):
+        return "Escribir factores iguales como potencia"
     if e.profundidad >= 2:
         return "Signos de colección anidados"
     if e.profundidad == 1 and e.productos:
@@ -382,6 +405,7 @@ class _Ensamblador:
     catalogo: CatalogoCNEB | None
     revision: list[dict] = field(default_factory=list)
     descartes: list[dict] = field(default_factory=list)
+    niveles_relativos: bool = False
 
     def descartar(self, pagina: int, que: str, motivo: str, detalle: str | None = None) -> None:
         # `detalle`: el ítem exacto (su fórmula o el comienzo de su texto), para
@@ -442,6 +466,9 @@ class _Ensamblador:
             frases.append("Al final podrás comprobar lo aprendido con tus propios ejercicios.")
         introduccion = " ".join(frases[:5])
         motivos.append("La introducción se armó automáticamente: revísala y ajústala al tono del colegio.")
+        if self.niveles_relativos:
+            motivos.append("Los ejercicios del libro eran todos de un nivel parecido: los niveles Básico, Intermedio "
+                           "y Avanzado se repartieron de más sencillo a más largo dentro del capítulo. Revísalos.")
 
         unidad = {
             "rama_disciplinaria": d.rama,
@@ -579,8 +606,9 @@ class _Ensamblador:
                 continue
             vistos.add(titulo.lower())
             frases = [como_oracion(o) for o in _oraciones_completas(voz)][:3]
-            if len(frases) < 2:
-                frases.append("Fíjate en el ejemplo de la pizarra.")
+            for relleno in ("Observa la regla escrita en la pizarra.", "Fíjate en el ejemplo de la pizarra."):
+                if len(frases) < 2:
+                    frases.append(relleno)
             if len(igualdades) == 1:
                 # Una sola igualdad: el ejemplo es una variante calculada, para
                 # que la pizarra no repita la fórmula (informe del cliente).
@@ -750,6 +778,27 @@ class _Ensamblador:
             salida.append(_Ejercicio(b.pagina, limpio, nodo, respuesta, A.dificultad(nodo), motivos, grafico))
         return salida
 
+    def nivelar(self, candidatos: list[_Ejercicio]) -> None:
+        """Niveles relativos al capítulo cuando los fijos dejan un nivel corto.
+
+        La clasificación fija (`A.dificultad`) sirve para operaciones básicas,
+        pero en «Potenciación I» todos los ejercicios del libro combinan 3–5
+        potencias y salía «0 básico» (informe del cliente). Si a algún nivel
+        le faltan ejercicios, se ordenan los del capítulo por `A.puntaje` y se
+        reparten en tercios: los más sencillos, Básico; los más largos, Avanzado.
+        """
+        medibles = [c for c in candidatos if c.nodo is not None]
+        objetivo = EJERCICIOS_FIJOS // len(NIVELES)
+        cuenta = {n: sum(1 for c in medibles if c.dificultad == n) for n in NIVELES}
+        if len(medibles) < len(NIVELES) * objetivo or all(cuenta[n] >= objetivo for n in NIVELES):
+            return
+        orden = sorted(medibles, key=lambda c: (A.puntaje(c.nodo), medibles.index(c)))
+        tercio = len(orden) // 3
+        cortes = (tercio, len(orden) - tercio)
+        for i, c in enumerate(orden):
+            c.dificultad = "Básico" if i < cortes[0] else "Intermedio" if i < cortes[1] else "Avanzado"
+        self.niveles_relativos = True
+
     def banco(self, candidatos: list[_Ejercicio]) -> tuple[list[_Ejercicio], list[_Ejercicio]]:
         por_nivel = {n: [c for c in candidatos if c.dificultad == n] for n in NIVELES}
         elegidos: list[_Ejercicio] = []
@@ -785,6 +834,7 @@ class _Ensamblador:
 
     def ejercicios(self, bloques: list[_Bloque], capacidad: str) -> tuple[list[dict], list[_Ejercicio]]:
         candidatos = self.candidatos(bloques)
+        self.nivelar(candidatos)
         elegidos, sobrantes = self.banco(candidatos)
         for c in sobrantes:
             self.descartar(c.pagina, "ejercicio", "sobra: el banco usa 9 ejercicios del libro y 3 plantillas", c.katex)
@@ -929,6 +979,7 @@ def armar_capitulo(
         "procedimientos_con_ahora_tu": sum(1 for p in paquete["procedimientos"] if p.get("ahora_tu")),
         "ejercicios": len(ejercicios_finales),
         "ejercicios_por_nivel": {n: sum(1 for x in ejercicios_finales if x["dificultad"] == n) for n in NIVELES},
+        "niveles_relativos": e.niveles_relativos,
         "plantillas": sum(1 for x in ejercicios_finales if x["es_plantilla"]),
         "ejercicios_con_3_pistas": sum(1 for x in ejercicios_finales if len(x["pistas"]) == 3),
         "pendientes_de_revision": len(revision),

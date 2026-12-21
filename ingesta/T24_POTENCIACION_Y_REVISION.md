@@ -111,3 +111,22 @@ escriba.
 | Resultados fraccionarios en la pizarra | `1/4` | `\frac{1}{4}` |
 
 Pruebas: `tests/test_potenciacion_t24.py` (36), T23 navegador (43).
+
+## Tercer informe: con el capítulo REAL seguía «0 básico» (21-12-2026, noche)
+
+La QA anterior usó un capítulo inventado que sí tenía potencias directas. En el libro real
+(págs. 6–9), los 12 ejercicios de «Seguimos practicando» combinan de 3 a 5 potencias, así que
+la clasificación fija (pensada para el cap. 1) no dejaba ninguno en Básico.
+
+* `_Ensamblador.nivelar`: si a un nivel le faltan ejercicios, los del capítulo se ordenan por
+  `aritmetica.puntaje` (operaciones, potencias, signos de colección, bases negativas,
+  exponentes 0/negativos) y se reparten en tercios. Se avisa en la revisión de la unidad y en
+  `resumen.niveles_relativos`. El cap. 1 real no cambia (ya tenía 4/4/4).
+* Una regla de dos palabras («Exponente cero») tiene ya dos oraciones de explicación.
+* Títulos de procedimiento: «Potencia de base negativa con exponente par/impar» y «Escribir
+  factores iguales como potencia».
+
+**QA con el libro real (sólo local, no se sube):** las págs. 6–9 se transcribieron a mano con
+el formato de Gemini y se pasaron por la pantalla con el PDF real. Resultado: 5 métodos,
+5 procedimientos, 12 ejercicios 4/4/4, validación sin errores ni advertencias; después de la
+revisión, todo en verde, informe sin errores, «Listo para importar» e «Importado».
