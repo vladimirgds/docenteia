@@ -42,6 +42,7 @@ from contrato.validar import Politica, validar_paquete
 from graficos import EspecificacionNoValida, generar
 
 from . import aritmetica as A
+from . import ecuaciones as EC
 from .saneo import como_oracion, oraciones, sanear_katex, sanear_voz, tipo_oracion
 
 VERSION_ENSAMBLADO = "capitulo-v1"
@@ -337,6 +338,48 @@ _NUMEROS_EN_PALABRAS = {"cero": 0, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "
                         "siete": 7, "ocho": 8, "nueve": 9, "diez": 10}
 
 
+_RE_IMPLICA = re.compile(r"\\implies|\\Rightarrow|\\Longrightarrow|⇒|\\to\b")
+
+
+def _parece_ecuacion(texto: str) -> bool:
+    return "=" in texto and ("x" in texto or "ˣ" in texto)
+
+
+def _puntaje(c: "_Ejercicio") -> int:
+    return EC.puntaje(c.ecuacion) if c.ecuacion is not None else A.puntaje(c.nodo)
+
+
+def _katex_enunciado(e: object) -> str:
+    if isinstance(e, tuple):
+        return f"{e[0].katex()} = {e[1].katex()}"
+    return EC.katex(e)
+
+
+def _titulo_ecuacion(ec: object) -> str:
+    izq, der = EC._con_x(ec.izq), EC._con_x(ec.der)
+    if izq and der:
+        return "Incógnita en los dos miembros"
+    if len(izq + der) > 1:
+        return "Producto de potencias con la incógnita"
+    distintos = {n for n in EC._numeros(ec.izq) + EC._numeros(ec.der) if n > 1}
+    if distintos - {EC.base_comun(ec)}:
+        return "Escribir los dos miembros con la misma base"
+    return "Bases iguales, exponentes iguales"
+
+
+_TITULOS_PASO_EC = {
+    "Escribimos": "Misma base",
+    "Aplicamos potencia de potencia": "Potencia de potencia",
+    "Multiplicación de bases iguales": "Sumamos los exponentes",
+    "Como las bases son iguales": "Igualamos los exponentes",
+    "Despejamos": "Resultado",
+}
+
+
+def _largo_procedimiento(pasos: object) -> int:
+    return len(EC.pasos(pasos)) + 1 if isinstance(pasos, EC.Ecuacion) else len(pasos)
+
+
 def _valor_katex(v) -> str:
     """Resultado para la pizarra: entero o \\frac{n}{d} con su signo."""
     if v.denominator == 1:
@@ -372,14 +415,16 @@ def _titulo_de_regla(texto: str) -> str:
 
 
 def _titulo_aceptable(titulo: str) -> bool:
-    """Al menos dos palabras de verdad y sin cortes a media frase."""
-    return len(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}", titulo)) >= 2 and not titulo.endswith("…")
+    """Al menos dos palabras de verdad, sin cortes a media frase y sin ser una
+    condición («Si se tiene…» no es un título)."""
+    return (len(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}", titulo)) >= 2 and not titulo.endswith("…")
+            and not re.match(r"^(si|cuando|dado|dados|sea|sean)\b", titulo, re.IGNORECASE))
 
 
 def _numeros_mencionados(texto: str) -> set[int]:
     """Números que la regla nombra en palabras («potencias de siete»)."""
     return {n for p, n in _NUMEROS_EN_PALABRAS.items()
-            if re.search(rf"\b{p}\b", texto, re.IGNORECASE) and n >= 2}
+            if re.search(rf"\b(?:potencias|tabla|múltiplos|divisores)\s+de\s+{p}\b", texto, re.IGNORECASE) and n >= 2}
 
 
 def _numeros_en(katex: str) -> set[int]:
@@ -397,6 +442,7 @@ class _Ejercicio:
     dificultad: str
     motivos: list[str] = field(default_factory=list)
     grafico: str | None = None
+    ecuacion: object | None = None  # EC.Ecuacion (cap. «Ecuaciones exponenciales»)
 
 
 @dataclass
@@ -544,6 +590,46 @@ class _Ensamblador:
 
     # ── métodos ──
 
+    def ecuacion_de(self, pagina: int, que: str, texto: str) -> object | None:
+        """Ecuación exponencial del libro, o None (con el motivo en «Lo que no entró»)."""
+        try:
+            ec = EC.analizar(texto)
+            EC.resolver(ec)
+            if EC.base_comun(ec) is None:
+                raise EC.SinSolucion("los números no son potencias de una misma base")
+            return ec
+        except EC.SinSolucion as e:
+            self.descartar(pagina, que, f"la ecuación no tiene solución exacta ({e}): revisa el enunciado, "
+                           "puede ser una errata del libro", texto)
+        except EC.NoEsEcuacion as e:
+            self.descartar(pagina, que, f"no se pudo leer como ecuación ({e})", texto)
+        return None
+
+    def cadena_ecuacion(self, b: _Bloque) -> tuple[list[str], str, Fraction] | None:
+        """«3^{x} = 3^{2} ⇒ x = 2»: todos los enunciados con la misma solución."""
+        textos = [b.katex] if b.katex else []
+        if b.pasos:
+            textos.append(" \\implies ".join(p.get("katex") or "" for p in b.pasos if isinstance(p, dict)))
+        for crudo in textos:
+            limpio = sanear_katex(crudo or "")
+            if not limpio or not _parece_ecuacion(limpio):
+                continue
+            partes = [t.strip() for t in _RE_IMPLICA.split(limpio) if t.strip()]
+            try:
+                enunciados = [EC.analizar_enunciado(t) for t in partes]
+                if not isinstance(enunciados[0], EC.Ecuacion) or EC.base_comun(enunciados[0]) is None:
+                    continue
+                x = EC.resolver(enunciados[0])
+                if any(EC.resolver(e) != x for e in enunciados[1:]):
+                    continue
+            except (EC.NoEsEcuacion, EC.SinSolucion):
+                continue
+            katex = [_katex_enunciado(e) for e in enunciados]
+            if not (isinstance(enunciados[-1], tuple) and enunciados[-1][0] == EC.Lineal(a=Fraction(1))):
+                katex.append(f"x = {EC._num(x)}")
+            return katex, EC.voz(enunciados[0]), x
+        return None
+
     def metodos(self, bloques: list[_Bloque]) -> list[dict]:
         candidatos: list[tuple[_Bloque, list[_Bloque]]] = []
         actual: tuple[_Bloque, list[_Bloque]] | None = None
@@ -552,6 +638,10 @@ class _Ensamblador:
             if b.tipo in ("regla", "definicion") and b.texto:
                 if actual is not None and abierta and not actual[1] and len(b.texto) <= 160:
                     actual[0].texto = (actual[0].texto or "").rstrip() + " " + b.texto.strip()
+                    continue
+                if actual is not None and not actual[1] and re.match(r"^\s*(siendo|donde|con|si|para)\b|^\s*[a-záéíóúñ]", b.texto):
+                    # «siendo: a ∈ R⁺ − {1}»: condición de la regla anterior, no
+                    # una regla nueva (cap. 4: se quedaba con los ejemplos del teorema).
                     continue
                 abierta = b.texto.rstrip().endswith(":")
                 actual = (b, [])
@@ -567,6 +657,13 @@ class _Ensamblador:
         for regla, ejemplos in candidatos:
             igualdades: list[tuple[str, str, str]] = []
             for b in ejemplos:
+                ec = self.cadena_ecuacion(b)
+                if ec is not None:
+                    katex, hablado, x = ec
+                    igualdades.append((" \\implies ".join(katex), hablado, A.formatear(x)))
+                    if len(igualdades) >= 2:
+                        break
+                    continue
                 if b.tipo == "ejemplo_resuelto":
                     r = self.cadena(b)
                     if r and not r[1]:
@@ -582,7 +679,8 @@ class _Ensamblador:
                     break
             if not igualdades:
                 continue
-            texto = _RE_VINETA.sub("", (regla.texto or "").strip())
+            texto = _RE_VINETA.sub("", (regla.texto or "").strip().strip("“”\"«»").strip())
+            texto = re.sub(r"[“”«»]", "", texto)
             mencionados = _numeros_mencionados(texto)
             coherentes = [i for i in igualdades if not mencionados or mencionados & _numeros_en(i[0])]
             dudosa = not coherentes
@@ -593,6 +691,9 @@ class _Ensamblador:
             else:
                 cuerpo = texto
                 titulo = _titulo_de_regla(texto)
+            es_ecuacion = "\\implies" in igualdades[0][0]
+            if not _titulo_aceptable(titulo) and es_ecuacion:
+                titulo = "Igualdad de potencias de la misma base"
             if not _titulo_aceptable(titulo):
                 try:
                     titulo = _titulo_procedimiento(A.analizar(igualdades[0][0].rsplit("=", 1)[0]))
@@ -609,7 +710,13 @@ class _Ensamblador:
             for relleno in ("Observa la regla escrita en la pizarra.", "Fíjate en el ejemplo de la pizarra."):
                 if len(frases) < 2:
                     frases.append(relleno)
-            if len(igualdades) == 1:
+            if len(igualdades) == 1 and es_ecuacion:
+                otra = EC.variante(EC.analizar(_RE_IMPLICA.split(igualdades[0][0])[0].strip()), 1)
+                if otra is not None:
+                    ec_otra = EC.analizar(otra[0])
+                    igualdades.append((f"{EC.katex(ec_otra)} \\implies x = {EC._num(otra[1])}", EC.voz(ec_otra),
+                                       A.formatear(otra[1])))
+            if len(igualdades) == 1 and not es_ecuacion:
                 # Una sola igualdad: el ejemplo es una variante calculada, para
                 # que la pizarra no repita la fórmula (informe del cliente).
                 try:
@@ -631,7 +738,9 @@ class _Ensamblador:
                 "explicacion_avatar": " ".join(frases),
                 "formula_katex": formula,
                 "ejemplo_katex": ejemplo,
-                "locucion_avatar": f"Por ejemplo, {voz_ejemplo} da {A.numero_en_voz(ejemplo_valor)}.",
+                "locucion_avatar": (f"Por ejemplo, si {voz_ejemplo}, entonces equis vale "
+                                    f"{EC.numero_hablado(Fraction(ejemplo_valor))}." if es_ecuacion else
+                                    f"Por ejemplo, {voz_ejemplo} da {A.numero_en_voz(ejemplo_valor)}."),
                 "grafico_svg": None,
                 "revision_humana": {"pendiente": True, "motivos": motivos},
             })
@@ -641,10 +750,92 @@ class _Ensamblador:
 
     # ── procedimientos ──
 
+    def ecuacion_de_ejemplo(self, b: _Bloque) -> object | None:
+        """El enunciado de un ejercicio resuelto que es una ecuación exponencial."""
+        textos = [b.katex] if b.katex else []
+        if b.pasos and isinstance(b.pasos[0], dict):
+            textos.append(b.pasos[0].get("katex"))
+        if b.texto and ":" in b.texto:
+            textos.append(b.texto.split(":", 1)[1])
+        for crudo in textos:
+            limpio = sanear_katex(crudo or "")
+            if not limpio or not _parece_ecuacion(limpio):
+                continue
+            primero = _RE_IMPLICA.split(limpio)[0].strip()
+            try:
+                ec = EC.analizar(primero)
+                EC.resolver(ec)
+                if EC.base_comun(ec) is not None:
+                    return ec
+            except (EC.NoEsEcuacion, EC.SinSolucion):
+                continue
+        return None
+
+    def procedimiento_ecuacion(self, b: _Bloque, ec: object, capacidad: str, banco: list[_Ejercicio],
+                               usados_en_ahora: set[str], titulos: dict[str, int]) -> dict | None:
+        titulo = _titulo_ecuacion(ec)
+        titulos[titulo] = titulos.get(titulo, 0) + 1
+        if titulos[titulo] > 1:
+            titulo = f"{titulo} ({titulos[titulo]})"
+        pasos = []
+        for k, paso in enumerate(EC.pasos(ec), start=1):
+            corto = next((t for inicio, t in _TITULOS_PASO_EC.items() if paso.explicacion.startswith(inicio)), f"Paso {k}")
+            pasos.append({"orden": k, "titulo": corto, "formula_katex": paso.katex, "locucion_avatar": paso.voz})
+        ahora = None
+        for desplazamiento in (1, 2, 3):
+            ahora = EC.variante(ec, desplazamiento)
+            if ahora is not None:
+                break
+        motivos: list[str] = []
+        if ahora is None:
+            misma = [e for e in banco if e.ecuacion is not None and e.katex not in usados_en_ahora
+                     and e.katex != EC.katex(ec)]
+            if not misma:
+                self.descartar(b.pagina, "ejemplo resuelto", "no se encontró un «Ahora tú» con respuesta exacta", EC.katex(ec))
+                return None
+            usados_en_ahora.add(misma[0].katex)
+            ahora = (misma[0].katex, EC.resolver(misma[0].ecuacion))
+            motivos.append("El «Ahora tú» es un ejercicio del banco: cámbialo si prefieres uno nuevo.")
+        if b.respuesta:
+            try:
+                if Fraction(re.sub(r"^\s*x\s*=\s*", "", b.respuesta).strip()) != EC.resolver(ec):
+                    motivos.append("La respuesta impresa en el libro no coincide con la calculada: revisa el enunciado.")
+            except (ValueError, ZeroDivisionError):
+                pass
+        motivos.append("Los pasos los escribió el sistema con el método del libro (misma base, igualar exponentes): "
+                       "compáralos con la resolución del libro.")
+        proc = {
+            "orden": 0,
+            "titulo": titulo,
+            "dificultad": EC.dificultad(ec),
+            "capacidad_asociada": capacidad,
+            "enunciado_katex": EC.katex(ec),
+            "grafico_svg": None,
+            "introduccion_avatar": "Vamos a resolver esta ecuación paso a paso. " + EC.pistas(ec)[0],
+            "pasos": pasos,
+            "ahora_tu": {
+                "enunciado_katex": ahora[0],
+                "respuesta_correcta": A.formatear(ahora[1]),
+                "pista": EC.pistas(EC.analizar(ahora[0]))[0],
+            },
+            "revision_humana": {"pendiente": True, "motivos": motivos},
+        }
+        return proc
+
     def procedimientos(self, bloques: list[_Bloque], capacidad: str, banco: list[_Ejercicio]) -> list[dict]:
         cadenas = []
         for b in bloques:
             if b.tipo != "ejemplo_resuelto":
+                continue
+            ec = self.ecuacion_de_ejemplo(b)
+            if ec is not None and len(EC.pasos(ec)) < 2:
+                self.descartar(b.pagina, "ejemplo resuelto", "ecuación de un solo paso: sirve de ejemplo del método, "
+                               "no de procedimiento", EC.katex(ec))
+                continue
+            if ec is not None:
+                # Ecuación exponencial: los pasos los escribe el sistema (los
+                # del libro mezclan texto y flechas) y SymPy los comprueba.
+                cadenas.append((b, ec, []))
                 continue
             r = self.cadena(b)
             if r is None:
@@ -653,17 +844,26 @@ class _Ensamblador:
                 continue
             cadenas.append((b, *r))
         # Los más completos primero, sin perder el orden del libro entre iguales.
-        elegidas = sorted(cadenas, key=lambda c: -len(c[1]))[:MAX_PROCEDIMIENTOS]
+        # Los más completos primero; entre ecuaciones, las que el libro resuelve
+        # (con pasos) antes que los ejemplos sueltos de la introducción.
+        elegidas = sorted(cadenas, key=lambda c: -_largo_procedimiento(c[1])
+                          - (10 if isinstance(c[1], EC.Ecuacion) and c[0].pasos else 0))[:MAX_PROCEDIMIENTOS]
         elegidas.sort(key=lambda c: cadenas.index(c))
         for c in cadenas:
             if c not in elegidas:
                 self.descartar(c[0].pagina, "ejemplo resuelto", f"sobra: el capítulo usa {MAX_PROCEDIMIENTOS} procedimientos",
-                               c[1][0][1])
+                               EC.katex(c[1]) if isinstance(c[1], EC.Ecuacion) else c[1][0][1])
 
         usados_en_ahora: set[str] = set()
         procedimientos: list[dict] = []
         titulos: dict[str, int] = {}
         for b, pasos, motivos in elegidas:
+            if isinstance(pasos, EC.Ecuacion):
+                proc = self.procedimiento_ecuacion(b, pasos, capacidad, banco, usados_en_ahora, titulos)
+                if proc is not None:
+                    proc["orden"] = len(procedimientos) + 1
+                    procedimientos.append(proc)
+                continue
             nodo0 = pasos[0][0]
             titulo = _titulo_procedimiento(nodo0)
             titulos[titulo] = titulos.get(titulo, 0) + 1
@@ -749,6 +949,14 @@ class _Ensamblador:
                 continue
             vistos.add(limpio)
             motivos: list[str] = []
+            if _parece_ecuacion(limpio):
+                ec = self.ecuacion_de(b.pagina, "ejercicio", limpio)
+                if ec is not None:
+                    if b.alternativas:
+                        motivos.append("El libro traía alternativas: la respuesta la calculó el sistema; compárala con la clave.")
+                    salida.append(_Ejercicio(b.pagina, EC.katex(ec), None, A.formatear(EC.resolver(ec)),
+                                             EC.dificultad(ec), motivos, None, ec))
+                continue
             try:
                 nodo = A.analizar(limpio)
                 v = A.valor(nodo)
@@ -787,12 +995,12 @@ class _Ensamblador:
         le faltan ejercicios, se ordenan los del capítulo por `A.puntaje` y se
         reparten en tercios: los más sencillos, Básico; los más largos, Avanzado.
         """
-        medibles = [c for c in candidatos if c.nodo is not None]
+        medibles = [c for c in candidatos if c.nodo is not None or c.ecuacion is not None]
         objetivo = EJERCICIOS_FIJOS // len(NIVELES)
         cuenta = {n: sum(1 for c in medibles if c.dificultad == n) for n in NIVELES}
         if len(medibles) < len(NIVELES) * objetivo or all(cuenta[n] >= objetivo for n in NIVELES):
             return
-        orden = sorted(medibles, key=lambda c: (A.puntaje(c.nodo), medibles.index(c)))
+        orden = sorted(medibles, key=lambda c: (_puntaje(c), medibles.index(c)))
         tercio = len(orden) // 3
         cortes = (tercio, len(orden) - tercio)
         for i, c in enumerate(orden):
@@ -814,22 +1022,53 @@ class _Ensamblador:
         sobrantes = [c for c in candidatos if c not in elegidos]
         return elegidos, sobrantes
 
-    def plantillas(self, sobrantes: list[_Ejercicio], elegidos: list[_Ejercicio]) -> list[tuple[A.Plantilla, str, int]]:
+    def plantillas(self, sobrantes: list[_Ejercicio], elegidos: list[_Ejercicio],
+                   ejemplos: list[_Ejercicio] = ()) -> list[tuple[A.Plantilla, str, int]]:
+        salida = self._plantillas(sobrantes + elegidos)
+        if salida and all(len(p.variables) < 3 for p, _n, _e in salida):
+            # El cliente pide al menos una con {a}, {b}, {c} (T23). Si ningún
+            # ejercicio del banco la permite, se busca entre los ejemplos del libro
+            # (cap. 4: «5^{x-1} = 5^{6}» → «{a}^{x-{c}} = {a}^{{b}}»).
+            for c in list(sobrantes) + list(elegidos) + list(ejemplos):
+                p = EC.plantilla(c.ecuacion) if c.ecuacion is not None else (
+                    A.plantilla(c.nodo) if c.nodo is not None else None)
+                if p is not None and len(p.variables) >= 3 and all(p.enunciado != s[0].enunciado for s in salida):
+                    salida[-1] = (p, c.dificultad, c.ecuacion)
+                    break
+        return salida
+
+    def _plantillas(self, fuente: list[_Ejercicio]) -> list[tuple[A.Plantilla, str, int]]:
         salida: list[tuple[A.Plantilla, str, int]] = []
         niveles_usados: list[str] = []
-        fuente = sobrantes + elegidos
         # Primero una por nivel; después, las que falten.
         for pasada in (0, 1):
             for c in fuente:
                 if len(salida) >= PLANTILLAS:
                     return salida
-                if c.nodo is None or (pasada == 0 and c.dificultad in niveles_usados):
+                if (c.nodo is None and c.ecuacion is None) or (pasada == 0 and c.dificultad in niveles_usados):
                     continue
-                p = A.plantilla(c.nodo)
+                p = EC.plantilla(c.ecuacion) if c.ecuacion is not None else A.plantilla(c.nodo)
                 if p is None or any(p.enunciado == s[0].enunciado for s in salida):
                     continue
-                salida.append((p, c.dificultad, c.pagina))
+                salida.append((p, c.dificultad, c.ecuacion))
                 niveles_usados.append(c.dificultad)
+        return salida
+
+    def ejemplos_ecuacion(self, bloques: list[_Bloque]) -> list[_Ejercicio]:
+        """Ecuaciones de los ejemplos resueltos (sólo como fuente de plantillas)."""
+        salida = []
+        for b in bloques:
+            if b.tipo != "ejemplo_resuelto" or not b.katex:
+                continue
+            limpio = sanear_katex(b.katex) or ""
+            if not _parece_ecuacion(limpio):
+                continue
+            try:
+                ec = EC.analizar(_RE_IMPLICA.split(limpio)[0].strip())
+                x = EC.resolver(ec)
+            except (EC.NoEsEcuacion, EC.SinSolucion):
+                continue
+            salida.append(_Ejercicio(b.pagina, EC.katex(ec), None, A.formatear(x), EC.dificultad(ec), [], None, ec))
         return salida
 
     def ejercicios(self, bloques: list[_Bloque], capacidad: str) -> tuple[list[dict], list[_Ejercicio]]:
@@ -849,14 +1088,16 @@ class _Ensamblador:
                 "grafico_svg": c.grafico,
                 "respuesta_correcta": c.respuesta,
                 "verificado_sympy": True,
-                "pistas": pistas_aritmeticas(c.nodo) if c.nodo is not None else list(PISTAS_GENERALES),
+                "pistas": (EC.pistas(c.ecuacion) if c.ecuacion is not None else
+                           pistas_aritmeticas(c.nodo) if c.nodo is not None else list(PISTAS_GENERALES)),
                 "formula_katex": c.katex,
-                "locucion_avatar": _voz_ejercicio(c.nodo) if c.nodo is not None else "Resuelve el ejercicio de la pizarra.",
+                "locucion_avatar": (f"Resuelve: {EC.voz(c.ecuacion)}." if c.ecuacion is not None else
+                                    _voz_ejercicio(c.nodo) if c.nodo is not None else "Resuelve el ejercicio de la pizarra."),
             }
             if c.motivos:
                 ej["revision_humana"] = {"pendiente": True, "motivos": c.motivos}
             lista.append(ej)
-        for p, nivel, _pagina in self.plantillas(sobrantes, elegidos):
+        for p, nivel, ecuacion in self.plantillas(sobrantes, elegidos, self.ejemplos_ecuacion(bloques)):
             lista.append({
                 "orden": len(lista) + 1,
                 "dificultad": nivel,
@@ -867,9 +1108,11 @@ class _Ensamblador:
                 "variables": p.variables,
                 "formula_respuesta": p.formula,
                 "verificado_sympy": True,
-                "pistas": list(PISTAS_PLANTILLA),
+                "pistas": EC.pistas(ecuacion) if ecuacion is not None else list(PISTAS_PLANTILLA),
                 "formula_katex": p.enunciado,
-                "locucion_avatar": "Calcula la expresión de la pizarra con los números que te tocaron.",
+                "locucion_avatar": ("Resuelve la ecuación de la pizarra con los números que te tocaron."
+                                    if ecuacion is not None else
+                                    "Calcula la expresión de la pizarra con los números que te tocaron."),
                 "revision_humana": {"pendiente": True, "motivos": [
                     "Plantilla generada a partir de un ejercicio del libro: revisa los valores de "
                     + ", ".join("{" + n + "}" for n in p.variables) + "."]},
