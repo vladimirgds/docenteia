@@ -195,7 +195,10 @@ def _cifras(v: Fraction) -> str:
 def pistas_aritmeticas(nodo: object) -> list[str]:
     """Tres pistas escalonadas: estrategia, un resultado parcial y una comprobación."""
     e = A.estructura(nodo)
-    if e.profundidad >= 2:
+    if e.potencias and not e.profundidad:
+        p1 = ("Primero calcula las potencias; recuerda que una base negativa con exponente par da un resultado "
+              "positivo, y con exponente impar, negativo.")
+    elif e.profundidad >= 2:
         p1 = "Empieza por el signo de colección más interno y avanza hacia afuera, respetando la jerarquía."
     elif e.profundidad == 1:
         p1 = "Primero resuelve lo que está dentro de los signos de colección."
@@ -206,7 +209,16 @@ def pistas_aritmeticas(nodo: object) -> list[str]:
 
     internos = A.grupos_internos(nodo)
     terminos = A.terminos_sumados(nodo)
-    if internos:
+    potencias = A._potencias(nodo)
+    if potencias and not internos:
+        pot = potencias[0]
+        p2 = f"{como_oracion(A.a_voz(pot))[:-1]} vale {A.numero_en_voz(A.valor(pot))}."
+        if pot.exponente == 0:
+            p2 = f"Todo número distinto de cero elevado a cero vale 1: {A.a_voz(pot)} vale 1."
+        elif pot.exponente < 0:
+            p2 = (f"Un exponente negativo invierte la base: {A.a_voz(pot)} vale "
+                  f"{A.numero_en_voz(A.valor(pot))}.")
+    elif internos:
         g = internos[0]
         p2 = f"Lo que está dentro {_NOMBRE_GRUPO[g.tipo]}, {A.a_voz(g.hijo)}, vale {A.numero_en_voz(A.valor(g))}."
     elif terminos is not None and len(terminos) >= 2:
@@ -249,15 +261,39 @@ PISTAS_GENERALES = [
 
 def _voz_ejercicio(nodo: object) -> str:
     e = A.estructura(nodo)
-    if e.sumas_restas + e.productos <= 6:
+    if e.sumas_restas + e.productos + e.potencias <= 6:
         return f"Calcula: {A.a_voz(nodo)}."
     if e.grupos:
         return "Calcula la expresión de la pizarra. Empieza por los signos de colección."
     return "Calcula la expresión de la pizarra respetando la jerarquía de las operaciones."
 
 
+def _es_resultado(nodo: object) -> bool:
+    """Un número, con o sin signo, o una fracción de números («\\frac{1}{8}»)."""
+    if isinstance(nodo, A.Negativo):
+        nodo = nodo.hijo
+    if isinstance(nodo, A.Numero):
+        return True
+    return (isinstance(nodo, A.Binaria) and nodo.simbolo == "\\frac"
+            and isinstance(nodo.izq, A.Numero) and isinstance(nodo.der, A.Numero))
+
+
 def _titulo_procedimiento(nodo: object) -> str:
     e = A.estructura(nodo)
+    if e.potencias:
+        exponentes = [p.exponente for p in A._potencias(nodo)]
+        if any(x < 0 for x in exponentes):
+            return "Potencias con exponente negativo"
+        if any(x == 0 for x in exponentes):
+            return "Potencias con exponente cero"
+        bases_iguales = len({A.valor(p.base) for p in A._potencias(nodo)}) == 1
+        if e.divisiones and e.potencias >= 2 and bases_iguales:
+            return "Cociente de potencias de igual base"
+        if e.productos and e.potencias >= 2 and bases_iguales:
+            return "Producto de potencias de igual base"
+        if e.sumas_restas or e.productos or e.profundidad:
+            return "Operaciones combinadas con potencias"
+        return "Calcular una potencia"
     if e.profundidad >= 2:
         return "Signos de colección anidados"
     if e.profundidad == 1 and e.productos:
@@ -289,8 +325,13 @@ class _Ensamblador:
     revision: list[dict] = field(default_factory=list)
     descartes: list[dict] = field(default_factory=list)
 
-    def descartar(self, pagina: int, que: str, motivo: str) -> None:
-        self.descartes.append({"pagina": pagina, "que": que, "motivo": motivo})
+    def descartar(self, pagina: int, que: str, motivo: str, detalle: str | None = None) -> None:
+        # `detalle`: el ítem exacto (su fórmula o el comienzo de su texto), para
+        # que quien revisa sepa CUÁL falló (pedido del cliente, 21-12-2026).
+        d = {"pagina": pagina, "que": que, "motivo": motivo}
+        if detalle:
+            d["detalle"] = detalle[:160]
+        self.descartes.append(d)
 
     # ── unidad ──
 
@@ -370,7 +411,10 @@ class _Ensamblador:
         """[(árbol, katex, explicación)] de un ejemplo resuelto; recorta donde no cuadra."""
         piezas: list[tuple[str, str | None]] = []
         if b.katex:
-            piezas.extend((p, None) for p in _dividir_igualdades(b.katex))
+            partes = _dividir_igualdades(b.katex)
+            if partes and re.fullmatch(r"[A-Z](?:_\{?\w{1,3}\}?)?", partes[0]):
+                partes = partes[1:]  # «E = 2^3 + 1 = 9»: «E» es el nombre, no un paso
+            piezas.extend((p, None) for p in partes)
         for paso in b.pasos:
             explicacion = paso.get("explicacion")
             for k, p in enumerate(_dividir_igualdades(paso.get("katex") or "")):
@@ -404,9 +448,7 @@ class _Ensamblador:
             salida.append((nodo, A.a_katex(nodo), explicacion))
         if not salida or valor0 is None:
             return None
-        if not isinstance(salida[-1][0], A.Numero) and not (
-            isinstance(salida[-1][0], A.Negativo) and isinstance(salida[-1][0].hijo, A.Numero)
-        ):
+        if not _es_resultado(salida[-1][0]):
             final = A.analizar(A.formatear(valor0)) if valor0.denominator == 1 else None
             if final is None:
                 return None
@@ -443,7 +485,8 @@ class _Ensamblador:
                         nodo = r[0][0][0]
                         igualdades.append((f"{A.a_katex(nodo)} = {A.formatear(A.valor(nodo))}", A.a_voz(nodo)))
                 else:
-                    limpio = sanear_katex(_candidata_katex(b))
+                    crudo = _candidata_katex(b)
+                    limpio = sanear_katex(A.sin_nombre(crudo) if crudo else crudo)
                     try:
                         nodo = A.analizar(limpio or "")
                         igualdades.append((f"{A.a_katex(nodo)} = {A.formatear(A.valor(nodo))}", A.a_voz(nodo)))
@@ -464,7 +507,8 @@ class _Ensamblador:
             voz = sanear_voz(cuerpo)
             if not voz or titulo.lower() in vistos:
                 if not voz:
-                    self.descartar(regla.pagina, "regla", "la regla tenía notación que no se pudo leer en voz alta")
+                    self.descartar(regla.pagina, "regla", "la regla tenía notación que no se pudo leer en voz alta",
+                                   texto[:80])
                 continue
             vistos.add(titulo.lower())
             frases = [como_oracion(o) for o in oraciones(voz)][:3]
@@ -482,7 +526,8 @@ class _Ensamblador:
                 "locucion_avatar": f"Por ejemplo, {voz_ejemplo} da {A.numero_en_voz(ejemplo_valor)}.",
                 "grafico_svg": None,
                 "revision_humana": {"pendiente": True, "motivos": [
-                    "La fórmula del método es un ejemplo verificado; si prefieres la regla general con letras, escríbela."]},
+                    "La fórmula de la pizarra es un ejemplo verificado del libro. Si prefieres la regla general con "
+                    "letras, escríbela en el campo «Fórmula de la pizarra» de este método."]},
             })
             if len(metodos) >= MAX_METODOS:
                 break
@@ -497,7 +542,8 @@ class _Ensamblador:
                 continue
             r = self.cadena(b)
             if r is None:
-                self.descartar(b.pagina, "ejemplo resuelto", "no se pudo leer como una cadena de pasos que cuadre")
+                self.descartar(b.pagina, "ejemplo resuelto", "no se pudo leer como una cadena de pasos que cuadre",
+                               b.katex or b.texto)
                 continue
             cadenas.append((b, *r))
         # Los más completos primero, sin perder el orden del libro entre iguales.
@@ -505,7 +551,8 @@ class _Ensamblador:
         elegidas.sort(key=lambda c: cadenas.index(c))
         for c in cadenas:
             if c not in elegidas:
-                self.descartar(c[0].pagina, "ejemplo resuelto", f"sobra: el capítulo usa {MAX_PROCEDIMIENTOS} procedimientos")
+                self.descartar(c[0].pagina, "ejemplo resuelto", f"sobra: el capítulo usa {MAX_PROCEDIMIENTOS} procedimientos",
+                               c[1][0][1])
 
         usados_en_ahora: set[str] = set()
         procedimientos: list[dict] = []
@@ -544,7 +591,7 @@ class _Ensamblador:
                     ahora = (misma[0].nodo, True)
                     usados_en_ahora.add(misma[0].katex)
             if ahora is None:
-                self.descartar(b.pagina, "ejemplo resuelto", "no se encontró un «Ahora tú» con respuesta exacta")
+                self.descartar(b.pagina, "ejemplo resuelto", "no se encontró un «Ahora tú» con respuesta exacta", pasos[0][1])
                 continue
             variante, de_banco = ahora
             motivos = list(motivos)
@@ -581,16 +628,16 @@ class _Ensamblador:
             crudo = _candidata_katex(b)
             if not crudo:
                 if b.texto and not _RE_INSTRUCCION.match(b.texto):
-                    self.descartar(b.pagina, "ejercicio", "sin expresión matemática que se pueda calcular")
+                    self.descartar(b.pagina, "ejercicio", "sin expresión matemática que se pueda calcular", b.texto)
                 continue
             if b.tipo == "problema_verbal":
                 # El banco del contrato es de expresiones: el problema verbal se
                 # deja para que el docente lo escriba (con su parafraseo).
-                self.descartar(b.pagina, "problema verbal", "los problemas verbales se revisan a mano")
+                self.descartar(b.pagina, "problema verbal", "los problemas verbales se revisan a mano", b.texto or crudo)
                 continue
-            limpio = sanear_katex(crudo)
+            limpio = sanear_katex(A.sin_nombre(crudo))
             if limpio is None:
-                self.descartar(b.pagina, "ejercicio", "la fórmula no es KaTeX válido después de sanearla")
+                self.descartar(b.pagina, "ejercicio", "la fórmula no es KaTeX válido después de sanearla", crudo)
                 continue
             if limpio in vistos:
                 continue
@@ -600,7 +647,7 @@ class _Ensamblador:
                 nodo = A.analizar(limpio)
                 v = A.valor(nodo)
             except A.ExpresionNoAritmetica as e:
-                self.descartar(b.pagina, "ejercicio", f"no se pudo calcular de forma exacta ({e})")
+                self.descartar(b.pagina, "ejercicio", f"no se pudo calcular de forma exacta ({e})", limpio)
                 continue
             respuesta = A.formatear(v)
             if b.alternativas:
@@ -662,7 +709,7 @@ class _Ensamblador:
         candidatos = self.candidatos(bloques)
         elegidos, sobrantes = self.banco(candidatos)
         for c in sobrantes:
-            self.descartar(c.pagina, "ejercicio", "sobra: el banco usa 9 ejercicios del libro y 3 plantillas")
+            self.descartar(c.pagina, "ejercicio", "sobra: el banco usa 9 ejercicios del libro y 3 plantillas", c.katex)
         lista: list[dict] = []
         for c in elegidos:
             ej = {
@@ -777,8 +824,10 @@ def armar_capitulo(
                                    if (h.get("ruta") or "").startswith(f"$.{clave}[{i}]") and h.get("severidad") == "error"
                                    and h.get("codigo") != "revision_humana_pendiente"),
                                   "no supera la validación")
+                    item = lista[i]
                     e.descartar(0, clave[:-1] if clave != "procedimientos" else "procedimiento",
-                                f"retirado por el validador: {motivo}")
+                                f"retirado por el validador: {motivo}",
+                                str(item.get("titulo") or item.get("enunciado_katex") or "") if isinstance(item, dict) else None)
                     del lista[i]
                 _renumerar(lista)
         else:

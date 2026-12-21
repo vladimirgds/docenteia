@@ -21,7 +21,12 @@ interface ResultadoImportacion {
   resumen: { creados: number; matriculados: number; yaMatriculados: number; errores: number };
 }
 
-const PLANTILLA_CSV = "nombre;correo;contraseña;aula\nAna Pérez;ana.perez@colegio.edu.pe;;\nLuis Rojas;luis.rojas@colegio.edu.pe;Clave-2026;\n";
+// Columnas en el orden que pidió el cliente (21-12-2026): Nombre, Correo, DNI,
+// Contraseña y Aula. DNI, contraseña y aula son opcionales (celda vacía).
+const PLANTILLA_CSV =
+  "Nombre;Correo;DNI;Contraseña;Aula\n" +
+  "Ana Pérez;ana.perez@colegio.edu.pe;70123456;;\n" +
+  "Luis Rojas;luis.rojas@colegio.edu.pe;;Clave-2026;\n";
 
 function descargar(nombre: string, contenido: string) {
   const url = URL.createObjectURL(new Blob(["﻿" + contenido], { type: "text/csv;charset=utf-8" }));

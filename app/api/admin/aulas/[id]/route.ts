@@ -30,10 +30,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const cuerpo = await leerCuerpo(req, asignarDocenteSchema);
   if (!cuerpo.ok) return cuerpo.respuesta;
-  const { docenteId, activa } = cuerpo.datos;
+  const { docenteId, activa, nombre } = cuerpo.datos;
 
   try {
-    const aula = await prisma.aula.findUnique({ where: { id }, select: { id: true, docenteId: true, activa: true } });
+    const aula = await prisma.aula.findUnique({ where: { id }, select: { id: true, docenteId: true, activa: true, nombre: true } });
     if (!aula) return noEncontrado("Esa aula");
 
     if (docenteId) {
@@ -50,14 +50,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         data: {
           ...(docenteId !== undefined ? { docenteId } : {}),
           ...(activa !== undefined ? { activa } : {}),
+          ...(nombre !== undefined ? { nombre } : {}),
         },
         include: { docente: { select: { nombre: true } } },
       }),
       // Activar/desactivar queda en Auditoría (18-12-2026); el cambio de
       // titular se sigue registrando como hasta ahora (sin fila propia).
       prisma.logAuditoria.createMany({
-        data:
-          activa !== undefined && activa !== aula.activa
+        data: [
+          ...(activa !== undefined && activa !== aula.activa
             ? [
                 {
                   usuarioId: permiso.quien.usuarioId,
@@ -68,13 +69,28 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                   datosNuevos: { activa },
                 },
               ]
-            : [],
+            : []),
+          // Renombrar también queda en Auditoría, con el nombre anterior (21-12-2026).
+          ...(nombre !== undefined && nombre !== aula.nombre
+            ? [
+                {
+                  usuarioId: permiso.quien.usuarioId,
+                  accion: "AULA_RENOMBRADA",
+                  entidad: "Aula",
+                  entidadId: id,
+                  datosPrevios: { nombre: aula.nombre },
+                  datosNuevos: { nombre },
+                },
+              ]
+            : []),
+        ],
       }),
     ]);
 
     return NextResponse.json({
       aula: {
         id: actualizada.id,
+        nombre: actualizada.nombre,
         activa: actualizada.activa,
         docenteId: actualizada.docenteId,
         docente: actualizada.docente?.nombre ?? null,

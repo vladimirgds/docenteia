@@ -158,7 +158,7 @@ try {
   check("«Estado»: 3 usuarios, 1 alumno, 1 docente, 1 aula", /Usuarios\s*3/.test(fichas) && /Estudiantes\s*1/.test(fichas) && /Docentes\s*1/.test(fichas) && /Aulas\s*1/.test(fichas), fichas.replace(/\s+/g, " "));
 
   // 2. Usuarios: sólo los de Norte.
-  await pagina.getByRole("link", { name: "Usuarios", exact: true }).click();
+  await pagina.getByRole("navigation").getByRole("link", { name: "Usuarios", exact: true }).click();
   await pagina.waitForURL(/\/admin\/usuarios$/);
   let usuarios = await tablaUsuarios();
   check("«Usuarios»: director, docente y alumno de Norte", nombres(norte).every((n) => usuarios.includes(n)), usuarios.slice(0, 400));
@@ -166,7 +166,7 @@ try {
   check("«Usuarios»: el filtro de colegio queda fijo en Norte", (await pagina.getByTestId("filtro-colegio-fijo").innerText()).includes(norte.colegio.nombre));
 
   // 3. Aulas: sólo la de Norte, y sólo Norte para crear una.
-  await pagina.getByRole("link", { name: "Aulas", exact: true }).click();
+  await pagina.getByRole("navigation").getByRole("link", { name: "Aulas", exact: true }).click();
   await pagina.waitForURL(/\/admin\/aulas$/);
   await pagina.waitForLoadState("networkidle");
   const aulas = await textoMain();
@@ -175,7 +175,7 @@ try {
   check("«Aulas»: Sur no se ofrece en ningún selector", !opcionesInstitucion.some((t) => t.includes(sur.colegio.nombre)));
 
   // 4. Se mantiene al navegar por otras secciones y en los paneles.
-  await pagina.getByRole("link", { name: "Temas", exact: true }).click();
+  await pagina.getByRole("navigation").getByRole("link", { name: "Temas", exact: true }).click();
   await pagina.waitForURL(/\/admin\/temas$/);
   check("se mantiene al pasar por «Temas»", (await barra().getAttribute("data-colegio")) === norte.colegio.id);
   await pagina.goto(`${BASE}/director`, { waitUntil: "networkidle" });

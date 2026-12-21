@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import type { EtapaEducativa } from "@prisma/client";
 import { Fragment, useState, useTransition } from "react";
+import { NombreAulaEditable } from "@/components/aulas/nombre-editable";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -134,6 +135,19 @@ export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
       setAsignandoDocente(null);
       if (r.ok) {
         setAviso({ tono: "ok", texto: docenteId ? "Docente asignado." : "Aula desvinculada de su docente." });
+        router.refresh();
+      } else {
+        setAviso({ tono: "mal", texto: r.error });
+      }
+    });
+  };
+
+  // Renombrar un aula (pedido del cliente, 21-12-2026). Queda en Auditoría.
+  const renombrar = (aulaId: string, nombre: string) => {
+    iniciar(async () => {
+      const r = await pedir("/api/admin/aulas/" + aulaId, { metodo: "PATCH", cuerpo: { nombre } });
+      if (r.ok) {
+        setAviso({ tono: "ok", texto: `Aula renombrada: "${nombre}".` });
         router.refresh();
       } else {
         setAviso({ tono: "mal", texto: r.error });
@@ -362,7 +376,9 @@ export function GestorAulasAdmin({ aulas, instituciones, docentes }: Props) {
                   <tr className="border-t">
                     <td className="px-3 py-2 font-medium">
                       {a.etapa ? etiquetaCurso(a.etapa, a.grado) : `${a.grado}.º`} {a.seccion}
-                      <div className="font-normal text-muted-foreground">{a.nombre}</div>
+                      <div className="font-normal text-muted-foreground">
+                        <NombreAulaEditable nombre={a.nombre} guardar={(nombre) => renombrar(a.id, nombre)} />
+                      </div>
                       {!a.activa && (
                         <Badge variant="contorno" className="mt-1 text-[0.65rem]">
                           Inactiva

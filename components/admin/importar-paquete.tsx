@@ -136,6 +136,25 @@ async function leerError(r: Response): Promise<string> {
   return `El servidor respondió ${r.status}.`;
 }
 
+/**
+ * El informe del armado de «Subir libro» (`{version: "capitulo-…", paquete, …}`)
+ * → los bytes del paquete que contiene. Cualquier otro archivo → `null` (se
+ * envía tal cual y lo juzga el servidor).
+ */
+function paqueteDeInformeDelLibro(bytes: ArrayBuffer): ArrayBuffer | null {
+  try {
+    const raiz = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Record<string, unknown>;
+    const esInforme =
+      raiz && typeof raiz === "object" && !Array.isArray(raiz) && typeof raiz.version === "string" &&
+      raiz.version.startsWith("capitulo-") && raiz.paquete && typeof raiz.paquete === "object" && !("metadata_catalogo" in raiz);
+    if (!esInforme) return null;
+    const salida = new TextEncoder().encode(JSON.stringify(raiz.paquete, null, 2));
+    return salida.buffer.slice(salida.byteOffset, salida.byteOffset + salida.byteLength) as ArrayBuffer;
+  } catch {
+    return null;
+  }
+}
+
 export function ImportarPaquete() {
   const router = useRouter();
   const entrada = useRef<HTMLInputElement>(null);
@@ -144,18 +163,31 @@ export function ImportarPaquete() {
   const [resultado, setResultado] = useState<Importacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<"previsualizando" | "importando" | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   async function elegir(f: File | undefined) {
     setPrevia(null);
     setResultado(null);
     setError(null);
+    setAviso(null);
     setArchivo(null);
     if (!f) return;
     if (f.size > MAX_BYTES) {
       setError("El archivo supera 2 MB.");
       return;
     }
-    setArchivo({ nombre: f.name, bytes: await f.arrayBuffer() });
+    const bytes = await f.arrayBuffer();
+    // Informe del cliente (21-12-2026): el JSON que descargaba «Subir libro»
+    // era el INFORME del armado (version, paquete, revision, descartes…), no el
+    // paquete, y aquí se rechazaba. Si llega ese informe, se importa el
+    // paquete que lleva dentro, y se avisa.
+    const paquete = paqueteDeInformeDelLibro(bytes);
+    if (paquete) {
+      setAviso("Este archivo es el informe del armado de «Subir libro»: se toma el paquete que contiene.");
+      setArchivo({ nombre: f.name, bytes: paquete });
+      return;
+    }
+    setArchivo({ nombre: f.name, bytes });
   }
 
   // T23: el borrador revisado en «Subir libro (PDF)» llega aquí ya elegido y se
@@ -265,6 +297,7 @@ export function ImportarPaquete() {
             La vista previa valida el archivo completo sin guardar nada. «Importar» sólo se habilita si el paquete es
             importable, y vuelve a validarlo en el servidor.
           </p>
+          {aviso && <p className="text-sm text-amber-800" role="status" data-testid="aviso-ingesta">{aviso}</p>}
           {error && <p className="text-sm text-red-700" role="alert" data-testid="error-ingesta">{error}</p>}
         </CardContent>
       </Card>

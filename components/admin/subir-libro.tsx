@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Math as Formula } from "@/components/math";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { sustituir } from "@/lib/docente/parametros";
 import { cn } from "@/lib/utils";
 
 /**
@@ -76,7 +77,7 @@ interface Borrador {
   version: string;
   paquete: Paquete;
   revision: { ruta: string; motivos: string[] }[];
-  descartes: { pagina: number; que: string; motivo: string }[];
+  descartes: { pagina: number; que: string; motivo: string; detalle?: string }[];
   resumen: {
     paginas: number[];
     metodos: number;
@@ -160,6 +161,44 @@ function nombreDe(ruta: string, paquete: Paquete): string {
   return `Ejercicio ${n}${item?.es_plantilla ? " (plantilla)" : ""} · ${String(item?.dificultad ?? "")}`;
 }
 
+/** «SEC-1-ALG-CAP82-V2_2» con el número de capítulo que dice el campo ahora. */
+function codigoConCapitulo(codigo: string, numero: number): string {
+  return Number.isInteger(numero) && numero >= 1 && numero <= 99
+    ? codigo.replace(/-CAP\d{1,2}-/, `-CAP${String(numero).padStart(2, "0")}-`)
+    : codigo;
+}
+
+interface GrupoDescarte {
+  que: string;
+  motivo: string;
+  paginas: number[];
+  detalles: string[];
+  total: number;
+}
+
+/** Las líneas iguales (mismo qué y mismo motivo) se agrupan, con sus páginas y el ítem exacto de cada una. */
+function agruparDescartes(descartes: Borrador["descartes"]): GrupoDescarte[] {
+  const grupos = new Map<string, GrupoDescarte>();
+  for (const d of descartes) {
+    const clave = `${d.que}|${d.motivo}`;
+    const g = grupos.get(clave) ?? { que: d.que, motivo: d.motivo, paginas: [], detalles: [], total: 0 };
+    g.total++;
+    if (d.pagina && !g.paginas.includes(d.pagina)) g.paginas.push(d.pagina);
+    if (d.detalle) g.detalles.push(d.detalle);
+    grupos.set(clave, g);
+  }
+  return [...grupos.values()];
+}
+
+/** Una plantilla con sus primeros valores puestos, para comprobar el reemplazo. */
+function ejemploDePlantilla(enunciado: string, variables: Record<string, number[]>): { katex: string; valores: string } {
+  const valores = Object.fromEntries(Object.entries(variables).map(([k, v]) => [k, v[Math.floor((v.length - 1) / 2)]]));
+  return {
+    katex: sustituir(enunciado, valores, { limpiar: false }),
+    valores: Object.entries(valores).map(([k, v]) => `${k} = ${v}`).join(", "),
+  };
+}
+
 function Marca({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return (
     <li className="flex items-start gap-2">
@@ -196,6 +235,9 @@ export function SubirLibro() {
   const [paginas, setPaginas] = useState<PaginaLeida[]>([]);
   const [borrador, setBorrador] = useState<Borrador | null>(null);
   const [revisado, setRevisado] = useState<Record<string, boolean>>({});
+  // Fórmulas de pizarra de los métodos escritas a mano en la revisión
+  // (p. ej. la regla general «a^m \cdot a^n = a^{m+n}» en vez del ejemplo).
+  const [formulas, setFormulas] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -309,6 +351,13 @@ export function SubirLibro() {
       const item = itemEn(copia, r.ruta);
       if (item?.revision_humana && revisado[r.ruta]) item.revision_humana.pendiente = false;
     }
+    for (const [i, f] of Object.entries(formulas)) {
+      const metodo = copia.metodos[Number(i)];
+      if (metodo && f.trim()) metodo.formula_katex = f.trim();
+    }
+    // El código sigue al campo «N.º de capítulo» aunque se corrija después de
+    // procesar (informe del cliente: salió «CAP82» por un número mal tecleado).
+    copia.metadata_catalogo.codigo_paquete = codigoConCapitulo(String(copia.metadata_catalogo.codigo_paquete), capitulo.numero);
     return copia;
   }
 
@@ -321,7 +370,8 @@ export function SubirLibro() {
   }
 
   const r = borrador?.resumen;
-  const p = borrador?.paquete;
+  // Lo que se ve es el paquete con lo editado en la revisión.
+  const p = borrador ? paqueteRevisado() ?? undefined : undefined;
   const niveles = r ? Object.values(r.ejercicios_por_nivel).filter((n) => n > 0).length : 0;
   const plantillasAbc = p
     ? p.ejercicios.filter((e) => e.es_plantilla && ["a", "b", "c"].every((v) => v in ((e.variables as object) ?? {}))).length
@@ -356,7 +406,10 @@ export function SubirLibro() {
                 <span>N.º de capítulo</span>
                 <input type="number" min={1} max={99} value={capitulo.numero} data-testid="capitulo-numero"
                   className="w-full rounded border px-2 py-1"
-                  onChange={(e) => setCapitulo({ ...capitulo, numero: Number(e.target.value) })} />
+                  onChange={(e) => {
+                    const n = Math.trunc(Number(e.target.value));
+                    setCapitulo({ ...capitulo, numero: Number.isFinite(n) ? Math.min(99, Math.max(0, n)) : capitulo.numero });
+                  }} />
               </label>
               <label className="space-y-1 text-sm">
                 <span>Desde la página</span>
@@ -464,9 +517,14 @@ export function SubirLibro() {
                 </ul>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => descargar(`capitulo-${String(capitulo.numero).padStart(2, "0")}-borrador.json`, { ...borrador, paquete: paqueteRevisado() })}
+                {/* El paquete solo, con lo revisado: es lo que acepta «Importar paquete JSON». */}
+                <Button variant="outline" onClick={() => descargar(`${String(p.metadata_catalogo.codigo_paquete)}.json`, paqueteRevisado())}
                   data-testid="descargar-borrador">
-                  Descargar borrador (JSON)
+                  Descargar paquete (JSON)
+                </Button>
+                <Button variant="outline" onClick={() => descargar(`capitulo-${String(capitulo.numero).padStart(2, "0")}-informe-armado.json`, { ...borrador, paquete: paqueteRevisado() })}
+                  data-testid="descargar-informe" title="Paquete, revisión, descartes e informe de validación. Para revisarlo, no para importarlo.">
+                  Descargar informe del armado (JSON)
                 </Button>
                 <Button variant="outline" onClick={() => descargar(`capitulo-${String(capitulo.numero).padStart(2, "0")}-paginas.json`, paginas)}
                   data-testid="descargar-paginas">
@@ -505,6 +563,35 @@ export function SubirLibro() {
                         </ul>
                       </span>
                     </label>
+                    {(() => {
+                      const m = /^\$\.metodos\[(\d+)\]$/.exec(x.ruta);
+                      if (!m) return null;
+                      const i = Number(m[1]);
+                      const original = String(borrador.paquete.metodos[i]?.formula_katex ?? "");
+                      const valor = formulas[i] ?? original;
+                      return (
+                        <div className="mt-2 space-y-1 pl-6">
+                          <label className="block text-xs font-medium" htmlFor={`formula-metodo-${i}`}>Fórmula de la pizarra (KaTeX)</label>
+                          <input id={`formula-metodo-${i}`} data-testid="formula-metodo"
+                            className="w-full rounded border px-2 py-1 font-mono text-xs"
+                            value={valor} maxLength={300}
+                            onChange={(e) => setFormulas({ ...formulas, [i]: e.target.value })} />
+                          <div className="overflow-x-auto rounded bg-muted/40 px-2 py-1" data-testid="formula-metodo-vista">
+                            <Formula expresion={valor || original} />
+                          </div>
+                          {valor !== original && (
+                            <button type="button" className="text-xs underline" onClick={() => {
+                              const resto = { ...formulas };
+                              delete resto[i];
+                              setFormulas(resto);
+                            }}>Volver al ejemplo del libro</button>
+                          )}
+                          <p className="text-xs text-muted-foreground">
+                            Puedes escribir la regla general con letras, p. ej. <code>a^m \cdot a^n = a^&#123;m+n&#125;</code>. La vista previa de importación la vuelve a validar.
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </li>
                 ))}
               </ul>
@@ -559,6 +646,14 @@ export function SubirLibro() {
                         : ` · respuesta ${String(e.respuesta_correcta)}`}
                     </div>
                     <PizarraYVoz pizarra={String(e.formula_katex ?? e.enunciado_katex)} voz={String(e.locucion_avatar ?? "")} />
+                    {e.es_plantilla === true && (() => {
+                      const ej = ejemploDePlantilla(String(e.enunciado_katex), e.variables as Record<string, number[]>);
+                      return (
+                        <div className="text-xs text-muted-foreground" data-testid="ejemplo-plantilla">
+                          Ejemplo con {ej.valores}: <Formula expresion={ej.katex} />
+                        </div>
+                      );
+                    })()}
                     <ol className="list-decimal pl-6 text-sm text-muted-foreground">
                       {(e.pistas as string[]).map((t, k) => <li key={k}>{t}</li>)}
                     </ol>
@@ -573,9 +668,23 @@ export function SubirLibro() {
               <CardContent className="pt-6">
                 <details>
                   <summary className="cursor-pointer font-semibold">Lo que no entró en el borrador ({borrador.descartes.length})</summary>
-                  <ul className="mt-2 list-disc pl-5 text-sm text-muted-foreground" data-testid="descartes">
-                    {borrador.descartes.map((d, i) => (
-                      <li key={i}>{d.pagina ? `Página ${d.pagina}` : "Validación"} · {d.que}: {d.motivo}</li>
+                  <ul className="mt-2 space-y-2 text-sm text-muted-foreground" data-testid="descartes">
+                    {agruparDescartes(borrador.descartes).map((g, i) => (
+                      <li key={i} className="rounded border p-2" data-testid="grupo-descarte">
+                        <div>
+                          <span className="font-medium text-foreground">{g.total > 1 ? `${g.total} × ` : ""}{g.que}</span>: {g.motivo}
+                          <span className="text-xs"> · {g.paginas.length ? `pág. ${g.paginas.sort((a, b) => a - b).join(", ")}` : "validación"}</span>
+                        </div>
+                        {g.detalles.length > 0 && (
+                          <ul className="mt-1 space-y-1 pl-4">
+                            {g.detalles.map((dt, k) => (
+                              <li key={k} className="overflow-x-auto">
+                                {/[a-záéíóúñ]{4,}/i.test(dt.replace(/\\[a-z]+/gi, "")) ? <span>«{dt}»</span> : <Formula expresion={dt} />}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
                     ))}
                   </ul>
                 </details>

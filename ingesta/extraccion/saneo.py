@@ -26,6 +26,9 @@ from . import aritmetica
 _UNICODE_KATEX = {
     "−": "-", "–": "-", "—": "-", "×": "\\times ", "÷": "\\div ", "·": "\\cdot ", "≤": "\\le ", "≥": "\\ge ",
     "≠": "\\ne ", "\u00a0": " ",
+    # Exponentes en Unicode (capítulos de potenciación): «2³» → «2^{3}».
+    "⁰": "^{0}", "¹": "^{1}", "²": "^{2}", "³": "^{3}", "⁴": "^{4}", "⁵": "^{5}", "⁶": "^{6}", "⁷": "^{7}",
+    "⁸": "^{8}", "⁹": "^{9}",
 }
 _RE_PRODUCTO_TRAS_GRUPO = re.compile(r"(\)|\]|\\\})\s*(\d)")
 _RE_ESPACIOS = re.compile(r"\s+")
@@ -104,6 +107,12 @@ def sanear_voz(texto: str | None, huecos: frozenset[str] = frozenset()) -> str |
         t = t.replace(simbolo, palabra)
     # «x, ÷» en una lista de operaciones: la x es el signo «por».
     t = re.sub(r"(:\s*)x(\s*,)", r"\1por\2", t)
+    # Decimales: se lee el separador que se escribe («5.4» → «5 punto 4»,
+    # «5,4» → «5 coma 4»), igual que en la pizarra.
+    t = re.sub(r"(\d)\{,\}(\d)", r"\1 coma \2", t)
+    # (Con exactamente tres cifras detrás, «1.000» o «1,000» son miles: se dejan.)
+    t = re.sub(r"(\d)\.(\d)(?!\d\d(?!\d))", r"\1 punto \2", t)
+    t = re.sub(r"(\d),(\d)(?!\d\d(?!\d))", r"\1 coma \2", t)
     t = re.sub(r"(?<![\w\d])-\s?(\d)", r"menos \1", t)  # «-15» → «menos 15»
     t = re.sub(r"(?<=[\s(])\+\s?(\d)", r"más \1", t)
     t = re.sub(r"\s\+\s", " más ", t)
@@ -144,5 +153,10 @@ def tipo_oracion(titulo: str) -> str:
         return t
     palabras = t.split(" ")
     if t.isupper() or all(p[:1].isupper() for p in palabras if p[:1].isalpha()):
-        t = t.lower()
+        # Los números romanos siguen en mayúscula: «POTENCIACIÓN I» →
+        # «Potenciación I», no «Potenciación i» (informe del cliente, 21-12-2026).
+        t = " ".join(p if _RE_ROMANO.fullmatch(p.rstrip(".,:;")) else p.lower() for p in palabras)
     return t[0].upper() + t[1:]
+
+
+_RE_ROMANO = re.compile(r"(?=[IVXLC])(X{0,3})(IX|IV|V?I{0,3})|(XL|L?X{0,3})(IX|IV|V?I{0,3})")

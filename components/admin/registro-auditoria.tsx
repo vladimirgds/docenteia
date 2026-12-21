@@ -31,6 +31,7 @@ const ETIQUETA_ACCION: Record<string, string> = {
   AULA_MODIFICADA: "Aula modificada",
   AULA_ACTIVADA: "Aula activada",
   AULA_DESACTIVADA: "Aula desactivada",
+  AULA_RENOMBRADA: "Aula renombrada",
   AULA_ELIMINADA: "Aula eliminada",
 };
 

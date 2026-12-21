@@ -28,13 +28,15 @@ export const aulaGestorSchema = aulaSchema
   });
 export type EntradaAulaGestor = z.infer<typeof aulaGestorSchema>;
 
-/** Asignar o quitar el docente de un aula, o activarla/desactivarla. */
+/** Asignar o quitar el docente de un aula, activarla/desactivarla o renombrarla. */
 export const editarAulaGestorSchema = z
   .object({
     docenteId: z.string().trim().min(1).nullable().optional(),
     activa: z.boolean().optional(),
+    /** Renombrar el aula (pedido del cliente, 21-12-2026). */
+    nombre: z.string().trim().min(1, "El nombre del aula no puede estar vacío.").max(120).optional(),
   })
-  .refine((d) => d.docenteId !== undefined || d.activa !== undefined, { message: "No hay nada que cambiar." });
+  .refine((d) => d.docenteId !== undefined || d.activa !== undefined || d.nombre !== undefined, { message: "No hay nada que cambiar." });
 export type EntradaEditarAulaGestor = z.infer<typeof editarAulaGestorSchema>;
 
 export const crearDocenteGestorSchema = z.object({ nombre, email, password, dni: dniOpcional });
