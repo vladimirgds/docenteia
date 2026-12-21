@@ -99,6 +99,8 @@ const PAGINAS = {
     "-12 + 5 - 9 + 12 - 20", "48 \\div 4 \\div 3 + 45 \\div 9 \\times 2", "72 \\div [4 \\times 4 - 3 + 2(5 - 3) + 1] + 7",
     "(9 - 2) - (14 - 8) + 6 - 3 + 8 - 5 + (12 - 7) - 4", "(17 - 5) 3 + 4(8 \\div 4) - 27 \\div (11 - 2)",
     "-6 + 9 - (-10) \\cdot 3 \\div (-5)", "21 \\div [-4 + (-2 \\cdot 3 + 7)]", "[(8 - 3) \\div 5 + 7] + 9 \\times 4 12 + 1",
+    // Sobran ejercicios (como en el libro real): sus descartes «sobra…» se agrupan.
+    "8 - 3 + 2", "5 \\times 4 - 6", "(7 + 3) \\div 2", "-4 + 9 - 1",
   ].map((katex) => b("ejercicio", { texto: "Calcula:", katex, alternativas_omitidas: true })) },
 };
 
@@ -148,6 +150,9 @@ try {
     return { name: nombre, value: resto.join("="), url: BASE };
   }));
   const pagina = await contexto.newPage();
+  // La primera visita a cada página compila en el servidor de desarrollo.
+  pagina.setDefaultNavigationTimeout(120_000);
+  pagina.setDefaultTimeout(60_000);
   const erroresConsola = [];
   pagina.on("pageerror", (e) => erroresConsola.push(String(e)));
   pagina.on("dialog", (d) => d.accept());
@@ -189,6 +194,14 @@ try {
   check("la voz del avatar no lleva LaTeX", voces.length === pizarras && conMarcado.length === 0, conMarcado.slice(0, 3).join(" | "));
   const descartes = await pagina.getByTestId("descartes").textContent().catch(() => "");
   check("lo ambiguo se informa como descartado («número tras otro sin operador»)", /número tras otro sin operador/.test(descartes), descartes.slice(0, 300));
+  // 21-12-2026: los descartes iguales se agrupan y cada grupo dice qué ítem exacto falló.
+  const grupos = pagina.getByTestId("grupo-descarte");
+  const resumenDescartes = await pagina.locator("summary", { hasText: "Lo que no entró" }).innerText();
+  const totalDescartes = Number(/\((\d+)\)/.exec(resumenDescartes)?.[1] ?? 0);
+  check("los descartes repetidos se agrupan («N × …»)", (await grupos.count()) < totalDescartes && /\d+ × /.test(descartes), `${await grupos.count()} grupos / ${totalDescartes}`);
+  check("…y cada grupo muestra el ítem exacto (fórmula)", (await pagina.locator("[data-testid=grupo-descarte] .katex").count()) >= 1);
+  const ejemplos = pagina.getByTestId("ejemplo-plantilla");
+  check("cada plantilla muestra un ejemplo con los valores puestos", (await ejemplos.count()) >= 3 && /Ejemplo con a = \d+/.test(await ejemplos.first().innerText()) && (await ejemplos.first().locator(".katex").count()) === 1);
 
   check("con revisiones pendientes no se puede enviar a importar", await pagina.getByTestId("enviar-vista-previa").isDisabled());
   const casillas = pagina.getByTestId("casilla-revision");
@@ -201,8 +214,32 @@ try {
   await pagina.getByTestId("marcar-todo").click();
   check("con todo revisado se habilita «Enviar a la vista previa»", await pagina.getByTestId("enviar-vista-previa").isEnabled());
 
+  // La fórmula de un método se puede escribir con letras en la revisión.
+  const campoFormula = pagina.getByTestId("formula-metodo").first();
+  check("cada método tiene el campo «Fórmula de la pizarra»", (await pagina.getByTestId("formula-metodo").count()) >= 1);
+  await campoFormula.fill("a + b = b + a");
+  check("…con su vista KaTeX al escribir", (await pagina.getByTestId("formula-metodo-vista").first().locator(".katex").count()) === 1);
+  check("…y la pizarra del método la usa", (await pagina.getByTestId("vista-capitulo").innerText()).includes("b+a") ||
+    (await pagina.locator("[data-testid=vista-capitulo] .katex-mathml annotation").allTextContents()).some((t) => t.trim() === "a + b = b + a"));
+
+  // El número de capítulo corregido después de procesar cambia el código.
+  await pagina.getByTestId("capitulo-numero").fill("43");
+  check("el código del paquete sigue al campo «N.º de capítulo»", (await pagina.locator("text=SEC-1-ALG-CAP43-V2_2").count()) === 1);
+  await pagina.getByTestId("capitulo-numero").fill("42");
+
   const [descarga] = await Promise.all([pagina.waitForEvent("download"), pagina.getByTestId("descargar-borrador").click()]);
-  check("se descarga el borrador JSON", /capitulo-42-borrador\.json$/.test(descarga.suggestedFilename()));
+  const rutaDescarga = path.join(temporal, "paquete.json");
+  await descarga.saveAs(rutaDescarga);
+  const descargado = JSON.parse((await import("node:fs")).readFileSync(rutaDescarga, "utf8"));
+  check("«Descargar paquete» da el paquete importable (raíz con metadata_catalogo…, sin envoltorio)",
+    descarga.suggestedFilename() === `${CODIGO}.json` && descargado.metadata_catalogo?.codigo_paquete === CODIGO && !("version" in descargado) && !("revision" in descargado),
+    `${descarga.suggestedFilename()} · ${Object.keys(descargado)}`);
+  check("…con la fórmula editada y lo revisado", descargado.metodos[0].formula_katex === "a + b = b + a" &&
+    [descargado.unidad, ...descargado.metodos, ...descargado.procedimientos, ...descargado.ejercicios].every((x) => !x.revision_humana?.pendiente));
+  const [informe] = await Promise.all([pagina.waitForEvent("download"), pagina.getByTestId("descargar-informe").click()]);
+  const rutaInforme = path.join(temporal, "informe.json");
+  await informe.saveAs(rutaInforme);
+  check("el informe del armado se descarga aparte", /capitulo-42-informe-armado\.json$/.test(informe.suggestedFilename()));
 
   await pagina.getByTestId("enviar-vista-previa").click();
   await pagina.waitForURL(/\/admin\/importar\?desde=libro$/);
@@ -222,6 +259,19 @@ try {
   check("…con al menos 3 plantillas", ejercicios.filter((e) => e.plantilla).length >= 3);
   const maestrasDespues = await prisma.ejercicio.count({ where: { institucionId: null } });
   check("…el resto del catálogo maestro no cambia (sólo se suman los nuevos)", maestrasDespues === maestrasAntes + ejercicios.length, `${maestrasAntes} → ${maestrasDespues}`);
+  // El informe del armado subido en «Importar Paquete JSON» ya no se rechaza:
+  // se toma el paquete que lleva dentro.
+  await pagina.goto(`${BASE}/admin/importar`, { waitUntil: "networkidle" });
+  await pagina.locator("input[type=file]").first().setInputFiles(rutaInforme);
+  check("el informe del armado subido a «Importar paquete» se reconoce y se avisa",
+    /informe del armado/.test(await pagina.getByTestId("aviso-ingesta").innerText().catch(() => "")));
+  await pagina.getByTestId("previsualizar-paquete").click();
+  await pagina.getByTestId("estado-ingesta").waitFor({ timeout: 180_000 });
+  const estadoInforme = await pagina.getByTestId("estado-ingesta").innerText();
+  const textoInforme = await pagina.getByTestId("resultado-previsualizacion").innerText().catch(() => "");
+  check("…y su paquete se previsualiza sin «campos faltantes en la raíz»", !/metadata_catalogo|campo desconocido/i.test(textoInforme) && estadoInforme !== "Rechazado",
+    `${estadoInforme} · ${textoInforme.slice(0, 200)}`);
+
   check("sin errores de JavaScript en la página", erroresConsola.length === 0, erroresConsola.join(" | "));
 } catch (e) {
   fallos.push(`excepción: ${e?.stack ?? e}`);

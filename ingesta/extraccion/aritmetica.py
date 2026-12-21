@@ -12,10 +12,12 @@ determinista y no del modelo:
   sin un solo comando LaTeX, para la voz del avatar.
 
 Gramática admitida (la de los capítulos de operaciones del libro):
-enteros y decimales, `+ - \\times \\cdot \\div`, `( )`, `[ ]`, `\\{ \\}` y la
-multiplicación implícita `3(4 + 1)`, `4[7]`, `(2)(3)`. Las expresiones con
-letras, potencias o fracciones no son aritméticas aquí: las calcula SymPy en
-el validador (`ExpresionNoAritmetica`).
+enteros y decimales, `+ - \\times \\cdot \\div`, `( )`, `[ ]`, `\\{ \\}`, la
+multiplicación implícita `3(4 + 1)`, `4[7]`, `(2)(3)` y POTENCIAS con
+exponente entero `2^3`, `(-2)^{4}`, `5^{0}`, `2^{-3}` (capítulos de
+potenciación, pedido del cliente 21-12-2026; `-3^2` es `-(3^2)`, como en el
+libro). Las expresiones con letras o fracciones no son aritméticas aquí: las
+calcula SymPy en el validador (`ExpresionNoAritmetica`).
 
 La verificación final la hace siempre el validador (SymPy); este módulo sólo
 prepara el borrador.
@@ -40,7 +42,7 @@ class ExpresionNoAritmetica(ValueError):
 @dataclass
 class Numero:
     valor: Fraction
-    texto: str  # tal como se escribió (sin signo): «5», «5.4»
+    texto: str  # tal como se escribió (sin signo): «5», «5.4», «5,4» (el separador del libro se conserva)
     hueco: str | None = None  # nombre de la variable en una plantilla
 
 
@@ -54,7 +56,7 @@ class Binaria:
     op: str  # + - * /
     izq: "Nodo"
     der: "Nodo"
-    simbolo: str = ""  # \times, \cdot, \div, implícito ""
+    simbolo: str = ""  # \times, \cdot, \div, \frac (fracción), implícito ""
 
 
 @dataclass
@@ -63,7 +65,16 @@ class Grupo:
     hijo: "Nodo"
 
 
-Nodo = "Numero | Negativo | _Positivo | Binaria | Grupo"
+@dataclass
+class Potencia:
+    base: "Nodo"
+    exponente: int
+
+
+MAX_EXPONENTE = 20
+MAX_CIFRAS = 30  # ningún resultado intermedio con más cifras (2^20 cabe de sobra)
+
+Nodo = "Numero | Negativo | _Positivo | Binaria | Grupo | Potencia"
 
 _CIERRES = {"(": ")", "[": "]", "{": "}"}
 
@@ -72,8 +83,12 @@ _CIERRES = {"(": ")", "[": "]", "{": "}"}
 
 _RE_TOKEN = re.compile(
     r"\s*(?:"
-    r"(?P<num>\d+(?:[.,]\d+)?)"
+    r"(?P<num>\d+(?:(?:[.,]|\{,\})\d+)?)"
+    r"|(?P<frac>\\[dt]?frac(?![A-Za-z]))"
+    r"|(?P<lla>\{(?![a-z][a-z0-9_]{0,15}\}))"
+    r"|(?P<llc>\}(?<!\\\}))"
     r"|(?P<hueco>\{[a-z][a-z0-9_]{0,15}\})"
+    r"|(?P<pot>\^\s*(?:\{\s*[+\-]?\s*\d{1,3}\s*\}|\d))"
     r"|(?P<cmd>\\times|\\cdot|\\div)"
     r"|(?P<abre>\\\{|\\left\(|\\left\[|\\left\\\{|\(|\[)"
     r"|(?P<cierra>\\\}|\\right\)|\\right\]|\\right\\\}|\)|\])"
@@ -106,6 +121,10 @@ def _tokens(texto: str) -> list[_Token]:
             valor = {"\\{": "{", "\\left(": "(", "\\left[": "[", "\\left\\{": "{"}.get(valor, valor)
         elif tipo == "cierra":
             valor = {"\\}": "}", "\\right)": ")", "\\right]": "]", "\\right\\}": "}"}.get(valor, valor)
+        elif tipo == "num":
+            valor = valor.replace("{,}", ",")
+        elif tipo == "pot":
+            valor = re.sub(r"[\s^{}+]", "", valor)  # «^{-3}» → «-3»
         salida.append(_Token(tipo, valor))
         i = m.end()
     if not salida:
@@ -151,6 +170,8 @@ class _Analizador:
                 nodo = Binaria("*", nodo, self.factor(), "")
             elif t.tipo in ("num", "hueco"):
                 raise ExpresionNoAritmetica("número tras otro sin operador (ambiguo)")
+            elif t.tipo == "pot":
+                raise ExpresionNoAritmetica("potencia de una potencia sin paréntesis (ambiguo)")
             else:
                 break
         return nodo
@@ -159,15 +180,40 @@ class _Analizador:
         t = self._ver()
         if t is None:
             raise ExpresionNoAritmetica("falta un número al final")
-        self._contar()
         if t.tipo == "op":
+            self._contar()
             self.i += 1
             hijo = self.factor()
             return Negativo(hijo) if t.texto == "-" else _Positivo(hijo)
+        # Sin signo delante: un primario y, si sigue «^», su potencia. Así
+        # «-3^2» es «-(3^2)» y «(-3)^2» eleva el paréntesis, como en el libro.
+        base = self.primario()
+        p = self._ver()
+        if p is not None and p.tipo == "pot":
+            self.i += 1
+            self._contar()
+            exponente = int(p.texto)
+            if abs(exponente) > MAX_EXPONENTE:
+                raise ExpresionNoAritmetica("exponente demasiado grande")
+            if isinstance(base, Numero) and base.hueco is not None:
+                raise ExpresionNoAritmetica("una plantilla no lleva huecos en la base de una potencia")
+            return Potencia(base, exponente)
+        return base
+
+    def primario(self) -> Nodo:
+        t = self._ver()
+        if t is None:
+            raise ExpresionNoAritmetica("falta un número al final")
+        self._contar()
         if t.tipo == "num":
             self.i += 1
-            texto = t.texto.replace(",", ".")
-            return Numero(Fraction(texto), texto)
+            return Numero(Fraction(t.texto.replace(",", ".")), t.texto)
+        if t.tipo == "frac":
+            # \frac{a}{b}: una división escrita como fracción.
+            self.i += 1
+            numerador = self._entre_llaves()
+            denominador = self._entre_llaves()
+            return Binaria("/", numerador, denominador, "\\frac")
         if t.tipo == "hueco":
             self.i += 1
             return Numero(Fraction(0), t.texto, hueco=t.texto[1:-1])
@@ -181,12 +227,32 @@ class _Analizador:
             return Grupo(t.texto, hijo)
         raise ExpresionNoAritmetica("signo inesperado")
 
+    def _entre_llaves(self) -> Nodo:
+        t = self._ver()
+        if t is None or t.tipo != "lla":
+            raise ExpresionNoAritmetica("\\frac sin sus llaves")
+        self.i += 1
+        hijo = self.expresion()
+        c = self._ver()
+        if c is None or c.tipo != "llc":
+            raise ExpresionNoAritmetica("llave de \\frac sin cerrar")
+        self.i += 1
+        return hijo
+
 
 @dataclass
 class _Positivo:
     """Signo más escrito delante de un número («+9»): no cambia el valor."""
 
     hijo: Nodo
+
+
+_RE_NOMBRE = re.compile(r"^\s*[A-Z](?:_\{?\w{1,3}\}?)?\s*=\s*(?=\S)")
+
+
+def sin_nombre(texto: str) -> str:
+    """«E = 2^3 + 1» → «2^3 + 1»: el nombre de la expresión no se calcula."""
+    return _RE_NOMBRE.sub("", texto, count=1)
 
 
 def analizar(texto: str) -> Nodo:
@@ -213,6 +279,14 @@ def valor(nodo: object, huecos: dict[str, int] | None = None) -> Fraction:
         return valor(nodo.hijo, huecos)
     if isinstance(nodo, Grupo):
         return valor(nodo.hijo, huecos)
+    if isinstance(nodo, Potencia):
+        b = valor(nodo.base, huecos)
+        if b == 0 and nodo.exponente <= 0:
+            raise ExpresionNoAritmetica("cero elevado a cero o a un exponente negativo")
+        r = b ** nodo.exponente
+        if len(str(abs(r.numerator))) > MAX_CIFRAS or len(str(r.denominator)) > MAX_CIFRAS:
+            raise ExpresionNoAritmetica("resultado demasiado grande")
+        return r
     if isinstance(nodo, Binaria):
         a, b = valor(nodo.izq, huecos), valor(nodo.der, huecos)
         if nodo.op == "+":
@@ -248,6 +322,8 @@ class Estructura:
     grupos: int = 0
     negativos_en_grupo: int = 0
     tipos_grupo: set[str] = field(default_factory=set)
+    potencias: int = 0
+    exponentes_especiales: int = 0  # exponente 0 o negativo
 
 
 def estructura(nodo: object, prof: int = 0, e: Estructura | None = None) -> Estructura:
@@ -256,6 +332,11 @@ def estructura(nodo: object, prof: int = 0, e: Estructura | None = None) -> Estr
         e.numeros += 1
     elif isinstance(nodo, (Negativo, _Positivo)):
         estructura(nodo.hijo, prof, e)
+    elif isinstance(nodo, Potencia):
+        e.potencias += 1
+        if nodo.exponente <= 0:
+            e.exponentes_especiales += 1
+        estructura(nodo.base, prof, e)
     elif isinstance(nodo, Grupo) and _es_numero_con_signo(nodo.hijo):
         e.numeros += 1  # «(-8)»: sólo encierra un número, no es un signo de colección a resolver
     elif isinstance(nodo, Grupo):
@@ -285,9 +366,15 @@ def dificultad(nodo: object) -> str:
     """Básico: sólo sumas y restas sin anidar. Intermedio: jerarquía o un nivel
     de signos de colección. Avanzado: signos anidados o muchas operaciones."""
     e = estructura(nodo)
-    operaciones = e.sumas_restas + e.productos
+    operaciones = e.sumas_restas + e.productos + e.potencias
     if e.profundidad >= 2 or operaciones >= 8:
         return "Avanzado"
+    if e.potencias:
+        # Una potencia sola es Básico; combinada con otras operaciones,
+        # Intermedio; con exponente 0 o negativo y varias potencias, Avanzado.
+        if e.exponentes_especiales and e.potencias >= 2 and operaciones >= 4:
+            return "Avanzado"
+        return "Básico" if operaciones == 1 and not e.exponentes_especiales else "Intermedio"
     if e.productos or e.profundidad == 1:
         return "Intermedio"
     return "Básico"
@@ -302,6 +389,8 @@ def grupos_internos(nodo: object) -> list[Grupo]:
             return True
         if isinstance(n, (Negativo, _Positivo)):
             return tiene_grupo(n.hijo)
+        if isinstance(n, Potencia):
+            return tiene_grupo(n.base)
         if isinstance(n, Binaria):
             return tiene_grupo(n.izq) or tiene_grupo(n.der)
         return False
@@ -314,6 +403,8 @@ def grupos_internos(nodo: object) -> list[Grupo]:
                 salida.append(n)
         elif isinstance(n, (Negativo, _Positivo)):
             recorrer(n.hijo)
+        elif isinstance(n, Potencia):
+            recorrer(n.base)
         elif isinstance(n, Binaria):
             recorrer(n.izq)
             recorrer(n.der)
@@ -354,13 +445,18 @@ _PREC = {"+": 1, "-": 1, "*": 2, "/": 2}
 def a_katex(nodo: object) -> str:
     """KaTeX limpio y uniforme (espacios, `\\times`, `\\div`, `\\{ \\}`)."""
     if isinstance(nodo, Numero):
-        return "{" + nodo.hueco + "}" if nodo.hueco else nodo.texto
+        # «5,4» se escribe «5{,}4»: KaTeX no deja espacio tras la coma decimal.
+        return "{" + nodo.hueco + "}" if nodo.hueco else nodo.texto.replace(",", "{,}")
     if isinstance(nodo, Negativo):
         return "-" + a_katex(nodo.hijo)
     if isinstance(nodo, _Positivo):
         return "+" + a_katex(nodo.hijo)
     if isinstance(nodo, Grupo):
         return _ABRE_KATEX[nodo.tipo] + a_katex(nodo.hijo) + _CIERRA_KATEX[nodo.tipo]
+    if isinstance(nodo, Potencia):
+        return a_katex(nodo.base) + "^{" + str(nodo.exponente) + "}"
+    if isinstance(nodo, Binaria) and nodo.simbolo == "\\frac":
+        return "\\frac{" + a_katex(nodo.izq) + "}{" + a_katex(nodo.der) + "}"
     if isinstance(nodo, Binaria):
         izq, der = a_katex(nodo.izq), a_katex(nodo.der)
         if nodo.op in "+-":
@@ -376,13 +472,17 @@ def a_plano(nodo: object) -> str:
     """Notación plana (`*`, `/`, sólo paréntesis) para `formula_respuesta`:
     la entienden igual el verificador (SymPy) y el evaluador de la app."""
     if isinstance(nodo, Numero):
-        return "{" + nodo.hueco + "}" if nodo.hueco else nodo.texto
+        return "{" + nodo.hueco + "}" if nodo.hueco else nodo.texto.replace(",", ".")
     if isinstance(nodo, Negativo):
         return "-" + a_plano(nodo.hijo)
     if isinstance(nodo, _Positivo):
         return a_plano(nodo.hijo)
     if isinstance(nodo, Grupo):
         return "(" + a_plano(nodo.hijo) + ")"
+    if isinstance(nodo, Potencia):
+        return a_plano(nodo.base) + "^(" + str(nodo.exponente) + ")"
+    if isinstance(nodo, Binaria) and nodo.simbolo == "\\frac":
+        return "(" + a_plano(nodo.izq) + ") / (" + a_plano(nodo.der) + ")"
     if isinstance(nodo, Binaria):
         izq, der = a_plano(nodo.izq), a_plano(nodo.der)
         if isinstance(nodo.der, (Negativo, _Positivo)):
@@ -408,6 +508,8 @@ def numero_en_voz(v: Fraction | int | str) -> str:
     nombres = {2: "medios", 3: "tercios", 4: "cuartos", 5: "quintos", 6: "sextos", 7: "séptimos",
                8: "octavos", 9: "novenos", 10: "décimos"}
     if v.denominator in nombres:
+        if v.numerator == 1:  # «un octavo», no «1 octavos»
+            return f"{signo}un {nombres[v.denominator][:-1]}"
         return f"{signo}{v.numerator} {nombres[v.denominator]}"
     return f"{signo}{v.numerator} entre {v.denominator}"
 
@@ -417,7 +519,9 @@ def a_voz(nodo: object) -> str:
     if isinstance(nodo, Numero):
         if nodo.hueco:
             return "{" + nodo.hueco + "}"
-        return nodo.texto.replace(".", " coma ")
+        # Misma escritura que la pizarra: «5.4» se lee «5 punto 4» y «5,4»,
+        # «5 coma 4» (pedido del cliente, 21-12-2026: voz y pizarra iguales).
+        return nodo.texto.replace(".", " punto ").replace(",", " coma ")
     if isinstance(nodo, Negativo):
         return "menos " + a_voz(nodo.hijo)
     if isinstance(nodo, _Positivo):
@@ -426,6 +530,18 @@ def a_voz(nodo: object) -> str:
         if nodo.tipo != "(" and isinstance(nodo.hijo, Numero):
             return a_voz(nodo.hijo)  # «4[10]» se lee «4 por 10»
         return f"{_ABRE_VOZ[nodo.tipo]} {a_voz(nodo.hijo)} {_CIERRA_VOZ[nodo.tipo]}"
+    if isinstance(nodo, Potencia):
+        if isinstance(nodo.base, Grupo) and nodo.base.tipo == "(" and _es_numero_con_signo(nodo.base.hijo):
+            base = f"{a_voz(nodo.base.hijo)}, entre paréntesis,"  # «(-3)^2»
+        else:
+            base = a_voz(nodo.base)
+        if nodo.exponente == 2:
+            return f"{base} al cuadrado"
+        if nodo.exponente == 3:
+            return f"{base} al cubo"
+        return f"{base} elevado a {numero_en_voz(nodo.exponente)}"
+    if isinstance(nodo, Binaria) and nodo.simbolo == "\\frac":
+        return f"la fracción {a_voz(nodo.izq)} entre {a_voz(nodo.der)}"
     if isinstance(nodo, Binaria):
         palabra = {"+": "más", "-": "menos", "*": "por", "/": "entre"}[nodo.op]
         return f"{a_voz(nodo.izq)} {palabra} {a_voz(nodo.der)}"
@@ -442,6 +558,8 @@ def numeros(nodo: object) -> list[Numero]:
             salida.append(n)
         elif isinstance(n, (Negativo, _Positivo, Grupo)):
             recorrer(n.hijo)
+        elif isinstance(n, Potencia):
+            recorrer(n.base)
         elif isinstance(n, Binaria):
             recorrer(n.izq)
             recorrer(n.der)
@@ -451,7 +569,7 @@ def numeros(nodo: object) -> list[Numero]:
 
 
 def es_entero_positivo(n: Numero) -> bool:
-    return n.hueco is None and n.valor.denominator == 1 and n.valor > 0 and "." not in n.texto
+    return n.hueco is None and n.valor.denominator == 1 and n.valor > 0 and "." not in n.texto and "," not in n.texto
 
 
 def variar(nodo: Nodo, desplazamiento: int) -> Nodo | None:
@@ -461,16 +579,28 @@ def variar(nodo: Nodo, desplazamiento: int) -> Nodo | None:
     import copy
 
     nuevo = copy.deepcopy(nodo)
-    en_division = {id(n) for d in _divisiones(nuevo) for n in numeros(d)}
+    bases = _bases_de_potencia(nuevo)
+    en_division = {id(n) for d in _divisiones(nuevo) for n in numeros(d)} - set(bases)
     variables = [n for n in numeros(nuevo) if id(n) not in en_division]
     if not variables or not all(es_entero_positivo(n) for n in variables):
         return None
-    for k, n in enumerate(variables):
-        # Alterna el desplazamiento para que no sea una traslación trivial.
-        d = desplazamiento if k % 2 == 0 else -desplazamiento
-        v = n.valor + d
-        if v <= 0:
-            v = n.valor + abs(desplazamiento)
+    # Las bases de potencia iguales siguen iguales («2^3 · 2^2» → «3^3 · 3^2»):
+    # si no, el «Ahora tú» ya no practica la ley del capítulo. Nunca base 1.
+    nueva_base: dict[Fraction, Fraction] = {}
+    k = 0
+    for n in variables:
+        if id(n) in bases:
+            if n.valor not in nueva_base:
+                v = n.valor + abs(desplazamiento)
+                nueva_base[n.valor] = v if v >= 2 else Fraction(2)
+            v = nueva_base[n.valor]
+        else:
+            # Alterna el desplazamiento para que no sea una traslación trivial.
+            d = desplazamiento if k % 2 == 0 else -desplazamiento
+            k += 1
+            v = n.valor + d
+            if v <= 0:
+                v = n.valor + abs(desplazamiento)
         n.valor, n.texto = v, str(v)
     try:
         resultado = valor(nuevo)
@@ -493,6 +623,30 @@ def _divisiones(nodo: object) -> list[Binaria]:
             recorrer(n.der)
         elif isinstance(n, (Negativo, _Positivo, Grupo)):
             recorrer(n.hijo)
+        elif isinstance(n, Potencia):
+            recorrer(n.base)
+
+    recorrer(nodo)
+    return salida
+
+
+def _bases_de_potencia(nodo: object) -> dict[int, Numero]:
+    """Números que son (o están en) la base de una potencia, por `id`."""
+    return {id(n): n for p in _potencias(nodo) for n in numeros(p.base)}
+
+
+def _potencias(nodo: object) -> list[Potencia]:
+    salida: list[Potencia] = []
+
+    def recorrer(n: object) -> None:
+        if isinstance(n, Potencia):
+            salida.append(n)
+            recorrer(n.base)
+        elif isinstance(n, (Negativo, _Positivo, Grupo)):
+            recorrer(n.hijo)
+        elif isinstance(n, Binaria):
+            recorrer(n.izq)
+            recorrer(n.der)
 
     recorrer(nodo)
     return salida
@@ -508,6 +662,8 @@ def _divisiones_exactas(nodo: object, huecos: dict[str, int] | None = None) -> N
         _divisiones_exactas(nodo.der, huecos)
     elif isinstance(nodo, (Negativo, _Positivo, Grupo)):
         _divisiones_exactas(nodo.hijo, huecos)
+    elif isinstance(nodo, Potencia):
+        _divisiones_exactas(nodo.base, huecos)
 
 
 @dataclass
@@ -529,17 +685,29 @@ def plantilla(nodo: Nodo, nombres: tuple[str, ...] = ("a", "b", "c"), max_valore
 
     nuevo = copy.deepcopy(nodo)
     # Los números de una división no se tocan: así la división sigue exacta.
-    en_division = {id(n) for d in _divisiones(nuevo) for n in numeros(d)}
+    # Las bases de potencia sí (la app evalúa «{a}^(3)»), pero las que valen
+    # lo mismo comparten hueco: «2^3 · 2^2» → «{a}^{3} · {a}^{2}», y nunca
+    # valen 1 (sería una potencia trivial).
+    bases = _bases_de_potencia(nuevo)
+    en_division = {id(n) for d in _divisiones(nuevo) for n in numeros(d)} - set(bases)
     candidatos = [n for n in numeros(nuevo) if es_entero_positivo(n) and id(n) not in en_division]
-    if len(candidatos) < 2:
+    grupos: list[list[Numero]] = []
+    for n in candidatos:
+        igual = next((g for g in grupos if id(n) in bases and id(g[0]) in bases and g[0].valor == n.valor), None)
+        if igual is not None:
+            igual.append(n)
+        else:
+            grupos.append([n])
+    if len(grupos) < 2 and not (grupos and len(grupos[0]) >= 2):
         return None
-    elegidos = candidatos[: len(nombres)]
     variables: dict[str, list[int]] = {}
-    for nombre, n in zip(nombres, elegidos):
-        base = int(n.valor)
-        valores = sorted({v for v in range(base - 2, base + 3) if v > 0})[:max_valores]
+    for nombre, grupo in zip(nombres, grupos):
+        base = int(grupo[0].valor)
+        minimo = 2 if id(grupo[0]) in bases else 1
+        valores = sorted({v for v in range(base - 2, base + 3) if v >= minimo})[:max_valores]
         variables[nombre] = valores
-        n.hueco = nombre
+        for n in grupo:
+            n.hueco = nombre
     nombres_usados = list(variables)
     for combinacion in itertools.product(*(variables[n] for n in nombres_usados)):
         huecos = dict(zip(nombres_usados, combinacion))

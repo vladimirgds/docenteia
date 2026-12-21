@@ -107,7 +107,8 @@ def test_calculo_exacto_y_jerarquia():
     assert A.calcular("+9 - 5") == 4
 
 
-@pytest.mark.parametrize("texto", ["9 \\times 6 18", "4(5)5(7)", "2x + 1", "(3 + 4", "3 + ]", "2^3", ""])
+# «2^3» ya es aritmética (T24, potenciación); lo ambiguo es «3^2^2».
+@pytest.mark.parametrize("texto", ["9 \\times 6 18", "4(5)5(7)", "2x + 1", "(3 + 4", "3 + ]", "3^2^2", ""])
 def test_rechaza_lo_que_no_es_aritmetica_o_es_ambiguo(texto):
     with pytest.raises(A.ExpresionNoAritmetica):
         A.calcular(texto)
