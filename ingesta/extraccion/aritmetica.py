@@ -362,9 +362,30 @@ def _es_numero_con_signo(n: object) -> bool:
     return isinstance(n, Numero)
 
 
+def _es_numero_o_fraccion(n: object) -> bool:
+    """Un número (con signo), o una fracción de dos números, con o sin paréntesis."""
+    while isinstance(n, (Grupo, Negativo, _Positivo)):
+        n = n.hijo
+    if isinstance(n, Binaria) and n.op == "/":
+        return _es_numero_con_signo(n.izq) and _es_numero_con_signo(n.der)
+    return isinstance(n, Numero)
+
+
+def es_potencia_directa(nodo: object) -> bool:
+    """Una sola potencia cuya base es un número o una fracción de números."""
+    while isinstance(nodo, (Negativo, _Positivo)):
+        nodo = nodo.hijo
+    return isinstance(nodo, Potencia) and _es_numero_o_fraccion(nodo.base)
+
+
 def dificultad(nodo: object) -> str:
     """Básico: sólo sumas y restas sin anidar. Intermedio: jerarquía o un nivel
     de signos de colección. Avanzado: signos anidados o muchas operaciones."""
+    if es_potencia_directa(nodo):
+        # «Calcula 2⁻³, 5⁰, (−3)², (2/3)²»: una sola potencia de un número es
+        # el ejercicio básico del tema, aunque el exponente sea 0 o negativo
+        # (informe del cliente: Potenciación I salía con 0 ejercicios Básico).
+        return "Básico"
     e = estructura(nodo)
     operaciones = e.sumas_restas + e.productos + e.potencias
     if e.profundidad >= 2 or operaciones >= 8:

@@ -305,6 +305,64 @@ def _titulo_procedimiento(nodo: object) -> str:
     return "Sumar y restar números enteros"
 
 
+# ── Textos de reglas e introducción ──────────────────────────────────────────
+
+_RE_VINETA = re.compile(r"^\s*(?:[•\-–*]|\d{1,2}[.)]|[a-z][)])\s+")
+_PALABRAS_DE_ENLACE = {"a", "al", "con", "de", "del", "el", "en", "la", "las", "lo", "los", "o", "para",
+                       "por", "que", "se", "su", "sus", "un", "una", "y", "e", "es", "son", "cuyo", "cuya"}
+_NUMEROS_EN_PALABRAS = {"cero": 0, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+                        "siete": 7, "ocho": 8, "nueve": 9, "diez": 10}
+
+
+def _valor_katex(v) -> str:
+    """Resultado para la pizarra: entero o \\frac{n}{d} con su signo."""
+    if v.denominator == 1:
+        return str(v.numerator)
+    signo = "-" if v < 0 else ""
+    return f"{signo}\\frac{{{abs(v.numerator)}}}{{{v.denominator}}}"
+
+
+def _igualdad(nodo) -> tuple[str, str, str]:
+    """(KaTeX «expresión = valor», expresión en voz, valor en texto plano)."""
+    v = A.valor(nodo)
+    return f"{A.a_katex(nodo)} = {_valor_katex(v)}", A.a_voz(nodo), A.formatear(v)
+
+
+def _oraciones_completas(texto: str) -> list[str]:
+    """Oraciones que se sostienen solas: fuera las que anuncian una lista
+    («Pero también:») y los restos de una o dos palabras."""
+    return [o for o in oraciones(texto)
+            if not o.rstrip().endswith(":") and len(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{2,}", o)) >= 3]
+
+
+def _titulo_de_regla(texto: str) -> str:
+    """La primera frase de la regla, sin cortar a media idea: si es larga, se
+    toman hasta 10 palabras y se quitan las de enlace del final."""
+    corte = re.split(r"[:;.]|,\s", texto, maxsplit=1)[0].strip()
+    palabras = corte.split()
+    if len(corte) > 70:
+        palabras = palabras[:10]
+        while palabras and palabras[-1].lower() in _PALABRAS_DE_ENLACE:
+            palabras.pop()
+        palabras.append("…")
+    return tipo_oracion(" ".join(palabras))
+
+
+def _titulo_aceptable(titulo: str) -> bool:
+    """Al menos dos palabras de verdad y sin cortes a media frase."""
+    return len(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}", titulo)) >= 2 and not titulo.endswith("…")
+
+
+def _numeros_mencionados(texto: str) -> set[int]:
+    """Números que la regla nombra en palabras («potencias de siete»)."""
+    return {n for p, n in _NUMEROS_EN_PALABRAS.items()
+            if re.search(rf"\b{p}\b", texto, re.IGNORECASE) and n >= 2}
+
+
+def _numeros_en(katex: str) -> set[int]:
+    return {int(x) for x in re.findall(r"(?<![\d.,{])\d+(?![\d.,])", katex.replace("{,}", ","))}
+
+
 # ── Ensamblado ───────────────────────────────────────────────────────────────
 
 @dataclass
@@ -373,7 +431,7 @@ class _Ensamblador:
         frases = [f"En este capítulo trabajaremos {tema[0].lower() + tema[1:]}."]
         for texto in introduccion_bloques:
             if texto:
-                frases.extend(como_oracion(o) for o in oraciones(texto)[:2])
+                frases.extend(como_oracion(o) for o in _oraciones_completas(texto)[:2])
             if len(frases) >= 3:
                 break
         if metodos:
@@ -471,39 +529,48 @@ class _Ensamblador:
                 abierta = b.texto.rstrip().endswith(":")
                 actual = (b, [])
                 candidatos.append(actual)
-            elif actual is not None and b.tipo in ("ejemplo_resuelto", "ejercicio"):
+            elif actual is not None and b.tipo in ("ejemplo_resuelto", "ejercicio") and b.pagina - actual[0].pagina <= 1:
+                # Sólo ejemplos de la misma página o la siguiente: más lejos suelen
+                # ser de otra regla (informe del cliente: «Potencias de siete» con
+                # una fórmula de fracciones).
                 actual[1].append(b)
 
         metodos: list[dict] = []
         vistos: set[str] = set()
         for regla, ejemplos in candidatos:
-            igualdades: list[tuple[str, str]] = []
+            igualdades: list[tuple[str, str, str]] = []
             for b in ejemplos:
                 if b.tipo == "ejemplo_resuelto":
                     r = self.cadena(b)
                     if r and not r[1]:
-                        nodo = r[0][0][0]
-                        igualdades.append((f"{A.a_katex(nodo)} = {A.formatear(A.valor(nodo))}", A.a_voz(nodo)))
+                        igualdades.append(_igualdad(r[0][0][0]))
                 else:
                     crudo = _candidata_katex(b)
                     limpio = sanear_katex(A.sin_nombre(crudo) if crudo else crudo)
                     try:
-                        nodo = A.analizar(limpio or "")
-                        igualdades.append((f"{A.a_katex(nodo)} = {A.formatear(A.valor(nodo))}", A.a_voz(nodo)))
+                        igualdades.append(_igualdad(A.analizar(limpio or "")))
                     except A.ExpresionNoAritmetica:
                         continue
                 if len(igualdades) >= 2:
                     break
             if not igualdades:
                 continue
-            texto = (regla.texto or "").strip()
+            texto = _RE_VINETA.sub("", (regla.texto or "").strip())
+            mencionados = _numeros_mencionados(texto)
+            coherentes = [i for i in igualdades if not mencionados or mencionados & _numeros_en(i[0])]
+            dudosa = not coherentes
+            igualdades = coherentes or igualdades
             encabezado = re.match(r"^([A-ZÁÉÍÓÚÑ0-9 ,()]{8,}?)[.:]\s+(.*)$", texto)
             if encabezado:
                 titulo, cuerpo = tipo_oracion(encabezado.group(1)), encabezado.group(2)
             else:
                 cuerpo = texto
-                corte = re.split(r"[:,.]", texto, maxsplit=1)[0]
-                titulo = tipo_oracion(corte if len(corte) <= 70 else " ".join(corte.split()[:8]))
+                titulo = _titulo_de_regla(texto)
+            if not _titulo_aceptable(titulo):
+                try:
+                    titulo = _titulo_procedimiento(A.analizar(igualdades[0][0].rsplit("=", 1)[0]))
+                except A.ExpresionNoAritmetica:
+                    titulo = titulo.rstrip("…").strip() or "Regla del tema"
             voz = sanear_voz(cuerpo)
             if not voz or titulo.lower() in vistos:
                 if not voz:
@@ -511,12 +578,25 @@ class _Ensamblador:
                                    texto[:80])
                 continue
             vistos.add(titulo.lower())
-            frases = [como_oracion(o) for o in oraciones(voz)][:3]
+            frases = [como_oracion(o) for o in _oraciones_completas(voz)][:3]
             if len(frases) < 2:
                 frases.append("Fíjate en el ejemplo de la pizarra.")
-            formula, voz_formula = igualdades[0]
-            ejemplo, voz_ejemplo = igualdades[1] if len(igualdades) > 1 else igualdades[0]
-            ejemplo_valor = ejemplo.rsplit("=", 1)[1].strip()
+            if len(igualdades) == 1:
+                # Una sola igualdad: el ejemplo es una variante calculada, para
+                # que la pizarra no repita la fórmula (informe del cliente).
+                try:
+                    variante = A.variar(A.analizar(igualdades[0][0].rsplit("=", 1)[0]), 1)
+                    if (variante is not None and _igualdad(variante)[0] != igualdades[0][0]
+                            and (not mencionados or mencionados & _numeros_en(_igualdad(variante)[0]))):
+                        igualdades.append(_igualdad(variante))
+                except A.ExpresionNoAritmetica:
+                    pass
+            formula = igualdades[0][0]
+            ejemplo, voz_ejemplo, ejemplo_valor = igualdades[1] if len(igualdades) > 1 else igualdades[0]
+            motivos = ["La fórmula de la pizarra es un ejemplo verificado del libro. Si prefieres la regla general con "
+                       "letras, escríbela en el campo «Fórmula de la pizarra» de este método."]
+            if dudosa:
+                motivos.append("El ejemplo no usa los números que menciona la regla: comprueba que le corresponde.")
             metodos.append({
                 "orden": len(metodos) + 1,
                 "titulo": titulo[:200],
@@ -525,9 +605,7 @@ class _Ensamblador:
                 "ejemplo_katex": ejemplo,
                 "locucion_avatar": f"Por ejemplo, {voz_ejemplo} da {A.numero_en_voz(ejemplo_valor)}.",
                 "grafico_svg": None,
-                "revision_humana": {"pendiente": True, "motivos": [
-                    "La fórmula de la pizarra es un ejemplo verificado del libro. Si prefieres la regla general con "
-                    "letras, escríbela en el campo «Fórmula de la pizarra» de este método."]},
+                "revision_humana": {"pendiente": True, "motivos": motivos},
             })
             if len(metodos) >= MAX_METODOS:
                 break

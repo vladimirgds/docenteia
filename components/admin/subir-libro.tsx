@@ -361,6 +361,35 @@ export function SubirLibro() {
     return copia;
   }
 
+  /**
+   * El informe de validación se calculó al armar, antes de la revisión humana.
+   * En el informe descargado se quitan los avisos «revision_humana_pendiente»
+   * de los ítems ya revisados y se recalculan los totales; así el archivo no
+   * contradice al paquete que lleva (informe del cliente, Potenciación I).
+   */
+  function informeRevisado(paquete: Paquete | null) {
+    const inf = borrador?.informe;
+    if (!inf || !paquete) return inf ?? null;
+    const sigue = (h: { codigo: string; ruta: string }) => {
+      if (h.codigo !== "revision_humana_pendiente") return true;
+      const item = itemEn(paquete, h.ruta.replace(/\.revision_humana$/, ""));
+      return item?.revision_humana?.pendiente !== false;
+    };
+    const hallazgos = inf.hallazgos.filter(sigue);
+    const errores = hallazgos.filter((h) => h.severidad === "error").length;
+    const advertencias = hallazgos.filter((h) => h.severidad !== "error").length;
+    const quitados = inf.hallazgos.length - hallazgos.length;
+    return {
+      ...inf,
+      ok: errores === 0,
+      ...("importable" in inf ? { importable: errores === 0 } : {}),
+      resumen: { ...inf.resumen, errores, advertencias },
+      hallazgos,
+      nota: `Validación hecha al armar el capítulo. Se quitaron ${quitados} aviso(s) de revisión humana ya resueltos en esta pantalla. ` +
+        "La validación definitiva la repite «Importar paquete» con el paquete descargado.",
+    };
+  }
+
   function enviarAVistaPrevia() {
     const paquete = paqueteRevisado();
     if (!paquete || pendientes) return;
@@ -522,7 +551,7 @@ export function SubirLibro() {
                   data-testid="descargar-borrador">
                   Descargar paquete (JSON)
                 </Button>
-                <Button variant="outline" onClick={() => descargar(`capitulo-${String(capitulo.numero).padStart(2, "0")}-informe-armado.json`, { ...borrador, paquete: paqueteRevisado() })}
+                <Button variant="outline" onClick={() => descargar(`capitulo-${String(capitulo.numero).padStart(2, "0")}-informe-armado.json`, (() => { const rev = paqueteRevisado(); return { ...borrador, paquete: rev, informe: informeRevisado(rev) }; })())}
                   data-testid="descargar-informe" title="Paquete, revisión, descartes e informe de validación. Para revisarlo, no para importarlo.">
                   Descargar informe del armado (JSON)
                 </Button>

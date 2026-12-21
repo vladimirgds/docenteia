@@ -194,3 +194,77 @@ def test_hay_plantillas_de_potencias(borrador):
 def test_descartes_dicen_cual_fallo(borrador):
     sobras = [d for d in borrador.descartes if d["motivo"].startswith("sobra")]
     assert sobras and all(d.get("detalle") for d in sobras), borrador.descartes
+
+
+# ─── segundo informe del cliente (21-12-2026, tarde) ────────────────────────
+# Con el capítulo real salieron: 0 ejercicios Básico, un título cortado
+# («… elevado a la»), un título «1», «Potencias de siete» con la fórmula de
+# otra regla y la introducción «Pero también:.». Capítulo inventado con esa forma.
+
+def paginas_segundo_informe() -> list[dict]:
+    p6 = {"pagina": 6, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("titulo", "POTENCIACIÓN I"),
+        bloque("introduccion", "La potenciación abrevia productos de factores iguales. Pero también:"),
+        bloque("regla", "Cualquier número diferente de cero elevado a la potencia cero da como resultado la unidad siempre"),
+        bloque("ejemplo_resuelto", "Ejemplo:", katex="9^{0} = 1"),
+        bloque("regla", "1. Exponente negativo"),
+        bloque("ejemplo_resuelto", "Ejemplo:", katex="2^{-2} = \\frac{1}{4}"),
+        bloque("regla", "1"),
+        bloque("ejemplo_resuelto", "Ejemplo:", katex="(-2)^{3} = -8"),
+    ]}
+    p7 = {"pagina": 7, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("regla", "Potencias de siete: sus resultados terminan en 7, 9, 3 o 1."),
+        bloque("ejemplo_resuelto", "Ejemplo:", katex="\\frac{2^{5}}{2^{3}} = 4"),
+        bloque("ejemplo_resuelto", "Ejemplo:", katex="7^{2} = 49"),
+    ]}
+    p9 = {"pagina": 9, "tipo_pagina": "evaluacion", "descartado": [], "bloques": [
+        bloque("ejercicio", "Calcula:", katex=k) for k in (
+            "5^{-1}", "(-4)^{0}", "\\left(\\frac{2}{3}\\right)^{2}", "2^{3} + 3^{2}", "(-2)^{4} \\cdot 3 - 10",
+            "\\left[(-2)^{2}\\right]^{3} - 60",
+        )
+    ]}
+    return [p6, p7, p9]
+
+
+@pytest.fixture(scope="module")
+def segundo():
+    return armar_capitulo(paginas_segundo_informe(), DatosCapitulo(numero=2), cargar_catalogo(CATALOGO), POLITICA)
+
+
+def test_potencia_directa_es_basico():
+    for k in ("5^{-1}", "(-4)^{0}", "\\left(\\frac{2}{3}\\right)^{2}", "2^{6}", "-3^{2}"):
+        assert A.dificultad(A.analizar(k)) == "Básico", k
+    assert A.dificultad(A.analizar("2^{3} + 3^{2}")) == "Intermedio"
+
+
+def test_banco_con_ejercicios_basicos(segundo):
+    basicos = [e for e in segundo.paquete["ejercicios"] if e["dificultad"] == "Básico"]
+    assert len(basicos) >= 3, segundo.resumen["ejercicios_por_nivel"]
+
+
+def test_titulos_de_metodo_completos(segundo):
+    titulos = [m["titulo"] for m in segundo.paquete["metodos"]]
+    assert "Potencias con exponente cero" in titulos, titulos
+    assert "Exponente negativo" in titulos, titulos
+    for t in titulos:
+        assert t.strip() != "1" and not t.lower().endswith((" la", " a", " de", "…")), titulos
+
+
+def test_formula_de_metodo_corresponde_a_la_regla(segundo):
+    siete = next(m for m in segundo.paquete["metodos"] if m["titulo"].startswith("Potencias de siete"))
+    assert siete["formula_katex"] == "7^{2} = 49", siete
+
+
+def test_introduccion_sin_frases_cortadas(segundo):
+    intro = segundo.paquete["unidad"]["introduccion"]
+    assert ":." not in intro and "Pero también" not in intro, intro
+
+
+def test_metodo_con_un_solo_ejemplo_usa_una_variante(segundo):
+    cero = next(m for m in segundo.paquete["metodos"] if m["titulo"] == "Potencias con exponente cero")
+    assert cero["formula_katex"] == "9^{0} = 1" and cero["ejemplo_katex"] != cero["formula_katex"], cero
+    negativo = next(m for m in segundo.paquete["metodos"] if m["titulo"] == "Exponente negativo")
+    assert negativo["formula_katex"] == "2^{-2} = \\frac{1}{4}", negativo
+    assert negativo["locucion_avatar"].endswith("da un cuarto."), negativo
+    siete = next(m for m in segundo.paquete["metodos"] if m["titulo"].startswith("Potencias de siete"))
+    assert "7" in siete["ejemplo_katex"], siete
