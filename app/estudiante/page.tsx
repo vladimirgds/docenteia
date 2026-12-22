@@ -33,7 +33,7 @@ import { DESCRIPCION_NIVEL, ETIQUETA_NIVEL } from "@/lib/diagnostico/clasificar"
 import { rachaDeDiasConsecutivos } from "@/lib/estudiante/racha";
 import { cursoDelPerfil } from "@/lib/curriculo/etapas";
 import { temasDisponiblesPara } from "@/lib/leccion/disponibles";
-import type { TemaLeccion } from "@/lib/leccion/temas";
+import { TEMAS_LECCION, type TemaLeccion } from "@/lib/leccion/temas";
 import { Mascota } from "@/components/estudiante/mascota";
 import { CuboRecomendado, EscenaPizarra, InsigniaLogro } from "@/components/estudiante/ilustraciones";
 
@@ -274,7 +274,8 @@ export default async function PanelEstudiante() {
 
   // ── «Actividad reciente»: práctica (agrupada por tema y día), lecciones terminadas y cambios de nivel.
   const ahora = Date.now();
-  const tituloDe = new Map(temas.map((t) => [t.tema as string, t.titulo]));
+  // Nombre de cada tema: el del currículo del alumno y, si no lo tiene publicado, el de fábrica.
+  const tituloDe = new Map<string, string>([...TEMAS_LECCION, ...temas].map((t) => [t.tema as string, t.titulo]));
   const nombreTema = (t: string | null) => (t ? (tituloDe.get(t) ?? t.replace(/_/g, " ").toLowerCase()) : "matemáticas");
   const porDia = new Map<string, { fecha: Date; tema: string; aciertos: number; total: number }>();
   for (const p of progreso) {
