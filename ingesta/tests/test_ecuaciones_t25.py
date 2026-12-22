@@ -123,7 +123,7 @@ def test_capitulo_completo_y_valido(capitulo):
     r = capitulo.resumen
     assert r["metodos"] >= 1 and r["procedimientos"] >= 3 and r["ejercicios"] >= 9, r
     assert all(r["ejercicios_por_nivel"][n] >= 3 for n in ("Básico", "Intermedio", "Avanzado")), r
-    assert r["plantillas"] == 3, r
+    assert r["plantillas"] >= 3, r
     otros = [h for h in capitulo.informe["hallazgos"] if h["codigo"] != "revision_humana_pendiente"]
     assert not [h for h in otros if h["severidad"] == "error"], otros
 

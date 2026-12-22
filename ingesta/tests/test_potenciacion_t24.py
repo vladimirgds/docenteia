@@ -173,10 +173,13 @@ def test_metodos_y_procedimientos_de_potencias(borrador):
 
 
 def test_ejercicios_con_nombre_y_unicode_entran(borrador):
-    enunciados = [e["enunciado_katex"] for e in borrador.paquete["ejercicios"]]
-    todos = enunciados + [d.get("detalle", "") for d in borrador.descartes]
-    assert any(t.startswith("3^{3} - 2^{4} + 1") for t in todos), todos  # «M = …» sin el nombre
-    assert any(t.startswith("2^{3} \\cdot 2^{2} - 30") for t in todos), todos  # «2³ · 2²»
+    # Se leen como moldes (el banco ya no copia el enunciado: anti-plagio).
+    from extraccion.capitulo import _Ensamblador, _bloques
+    moldes = [c.katex for c in _Ensamblador(DatosCapitulo(numero=2), None).candidatos(_bloques(paginas_potenciacion()))]
+    assert any(t.startswith("3^{3} - 2^{4} + 1") for t in moldes), moldes  # «M = …» sin el nombre
+    assert any(t.startswith("2^{3} \\cdot 2^{2} - 30") for t in moldes), moldes  # «2³ · 2²»
+    enunciados = {e["enunciado_katex"] for e in borrador.paquete["ejercicios"]}
+    assert not enunciados & set(moldes)
 
 
 def test_exponente_negativo_con_resultado_fraccion(borrador):
@@ -300,9 +303,15 @@ def test_capitulo_todo_combinado_reparte_los_tres_niveles():
     assert b.resumen["niveles_relativos"] is True
     assert not [h for h in b.informe["hallazgos"] if h["codigo"] == "conteo_insuficiente" and h["ruta"] == "$.ejercicios"]
     assert any("de más sencillo a más largo" in m for m in b.paquete["unidad"]["revision_humana"]["motivos"])
-    por_texto = {e["enunciado_katex"]: e["dificultad"] for e in b.paquete["ejercicios"] if not e["es_plantilla"]}
+    # Los niveles los fija el molde: el más corto, Básico; el más largo, Avanzado.
+    from extraccion.capitulo import _Ensamblador, _bloques
+    e = _Ensamblador(DatosCapitulo(numero=2), None)
+    moldes = e.candidatos(_bloques(paginas_todo_combinado()))
+    e.nivelar(moldes)
+    por_texto = {c.katex: c.dificultad for c in moldes}
     assert por_texto.get("3^{4} + 5^{2} + 3(-4)") == "Básico", por_texto
     assert por_texto.get("(-3)^{2} + (-4)^{2} + (-6)^{2} + (-7)^{2} - 9^{2}") == "Avanzado", por_texto
+    assert not {x["enunciado_katex"] for x in b.paquete["ejercicios"]} & set(por_texto)
 
 
 def test_un_nivel_corto_tambien_se_reparte(borrador):

@@ -271,9 +271,17 @@ def test_grafico_genera_svg_y_marca(catalogo):
     paginas = paginas_sinteticas()
     paginas[2]["bloques"] = paginas[2]["bloques"][-1:]  # sólo el ejercicio con figura
     b = armar_capitulo(paginas, DatosCapitulo(numero=7), catalogo, POLITICA)
-    con_svg = [e for e in b.paquete["ejercicios"] if e.get("grafico_svg")]
-    assert con_svg and con_svg[0]["grafico_svg"].startswith("<svg")
-    assert any("Gráfico SVG" in m for m in con_svg[0]["revision_humana"]["motivos"])
+    # Anti-plagio (2026-12-21): el banco lleva una variante con otros números,
+    # así que la figura del libro (con sus números) no se copia: se avisa.
+    assert b.paquete["ejercicios"]
+    assert all(e["grafico_svg"] is None for e in b.paquete["ejercicios"])
+    assert any("tenía un gráfico" in m for e in b.paquete["ejercicios"] for m in e["revision_humana"]["motivos"])
+    # El SVG sí se genera a partir de la descripción del libro (para revisarlo).
+    from extraccion.capitulo import _Ensamblador, _bloques
+    c = _Ensamblador(DatosCapitulo(numero=7), catalogo).candidatos(_bloques(paginas))
+    con_svg = [x for x in c if x.grafico]
+    assert con_svg and con_svg[0].grafico.startswith("<svg")
+    assert any("Gráfico SVG" in m for m in con_svg[0].motivos)
 
 
 def test_marcadores_bloquean_hasta_revisar(borrador, catalogo):
