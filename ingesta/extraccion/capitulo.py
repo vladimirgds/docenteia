@@ -122,6 +122,16 @@ class _Bloque:
 
 
 _RE_TERMINO_ALGEBRAICO = re.compile(r"t[ée]rminos? algebraicos?|expresi[oó]n(es)? algebraicas?|parte (literal|variable)", re.I)
+_RE_TEMA_TERMINOS = re.compile(r"t[ée]rminos? algebraicos?|expresiones algebraicas", re.I)
+
+
+def _capitulo_de_terminos(bloques: list) -> bool:
+    """El TEMA del capítulo (títulos y subtítulos) es el término algebraico. No
+    basta con que una definición lo mencione: «Valor numérico: … reemplazar
+    las expresiones algebraicas…» es de otro tema (cap. 10)."""
+    return any(b.tipo in ("titulo", "subtitulo") and _RE_TEMA_TERMINOS.search(b.texto or "") for b in bloques)
+
+
 TERMINO_PROPIO = "6a^{3}b^{2}"  # término del sistema para un capítulo de teoría sin términos legibles
 _RE_MATEMATICA_EN_LINEA = re.compile(r"\$\$?([^$]+?)\$?\$")
 
@@ -895,7 +905,7 @@ class _Ensamblador:
         definicion = next((b for b in bloques if b.tipo in ("definicion", "regla") and b.texto
                            and _RE_TERMINO_ALGEBRAICO.search(b.texto)), None) \
             or next((b for b in bloques if b.tipo in ("definicion", "regla") and b.texto and b.katex), None)
-        de_teoria = any(_RE_TERMINO_ALGEBRAICO.search(b.texto or "") for b in bloques)
+        de_teoria = _capitulo_de_terminos(bloques)
         terminos: list[str] = []
         for b in sorted(bloques, key=lambda b: b.tipo not in ("definicion", "regla")):
             if not de_teoria and not (b.tipo in ("definicion", "regla") and b.texto):
@@ -1508,7 +1518,7 @@ class _Ensamblador:
         ejercicios verificables»): completa el banco con igualdades de exponentes
         escritas por el sistema, repartidas en los tres niveles. Devuelve todos
         los moldes propios (sirven también para las plantillas)."""
-        if not any(_RE_TERMINO_ALGEBRAICO.search(b.texto or "") for b in bloques):
+        if not _capitulo_de_terminos(bloques):
             return []
         ocupados = {_compacto(g.enunciado) for g in elegidos} | {_compacto(c.katex) for c in candidatos}
         moldes = [_Ejercicio(0, item.katex, None, item.respuesta, nivel, [], algebra=item, propio=True)

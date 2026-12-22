@@ -407,3 +407,16 @@ def test_exponente_uno_no_se_escribe():
     assert AL.preparar("7x^1") == "7x" and AL.preparar("x^{1}y^{2}") == "x y^{2}" and AL.preparar("x^{10}") == "x^{10}"
     with pytest.raises(AL.NoAlgebraico):
         AL.analizar("7x^1")  # ya está reducido
+
+
+def test_mencionar_expresiones_algebraicas_no_hace_un_capitulo_de_teoria():
+    """Una definición de otro tema que menciona «expresiones algebraicas» no
+    dispara los ejercicios propios: el tema se mira en los títulos."""
+    paginas = [{"pagina": 40, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("titulo", "IDENTIDADES CONDICIONALES"),
+        bloque("definicion", "Valor de una expresión: el número que resulta al reemplazar las letras de las expresiones "
+                             "algebraicas por números."),
+        bloque("ejercicio", "Si p + q = 4 y pq = 1, halla p^2 + q^2."),
+    ]}]
+    b = armar_capitulo(paginas, DatosCapitulo(numero=10), cargar_catalogo(CATALOGO), POLITICA)
+    assert b.paquete["metodos"] == [] and b.paquete["ejercicios"] == []
