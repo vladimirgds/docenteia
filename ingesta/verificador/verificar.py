@@ -56,6 +56,7 @@ from .normalizar import (
     conjuntos_iguales,
     expresiones_iguales,
     formatear,
+    resolver_literal,
     resolver_relacion,
     simbolo_variable,
 )
@@ -103,7 +104,13 @@ def _fallo_por(error: ErrorVerificacion, totales: int = 1) -> Resultado:
 def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Set:
     sentencia = analizar_enunciado(enunciado, lim)
     if isinstance(sentencia, Relacion):
-        return resolver_relacion(sentencia, simbolo_variable(variable))
+        x = simbolo_variable(variable)
+        libres = sentencia.izquierda.free_symbols | sentencia.derecha.free_symbols
+        # Ecuación literal: las demás letras son parámetros (a, b, m, n…), nunca
+        # otra incógnita (y, z): «x + y = 3» sigue siendo de dos incógnitas.
+        if x in libres and libres != {x} and not any(str(s) in "xyz" for s in libres - {x}):
+            return resolver_literal(sentencia, x)  # «3x + m + 1 = 2x + 2m» → m − 1
+        return resolver_relacion(sentencia, x)
     return sentencia
 
 

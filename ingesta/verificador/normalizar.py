@@ -595,6 +595,8 @@ def _pieza(fichas: list[Ficha], variable: sp.Symbol, lim: Limites) -> sp.Expr | 
 
 def _relacion_a_respuesta(rel: Relacion, variable: sp.Symbol) -> sp.Expr | sp.Set:
     libres = rel.izquierda.free_symbols | rel.derecha.free_symbols
+    if rel.op == "=" and rel.izquierda == variable and variable not in rel.derecha.free_symbols:
+        return rel.derecha  # «x = m − 1» (ecuación literal) o «x = 4»
     if libres != {variable}:
         raise ErrorSintaxis("la respuesta usa una incógnita distinta de la del ejercicio")
     if rel.op == "=":
@@ -657,6 +659,29 @@ def simbolo_variable(variable: str) -> sp.Symbol:
 # ── Resolución y comparación ────────────────────────────────────────────────
 
 _RELACIONES = {"<": sp.Lt, ">": sp.Gt, "<=": sp.Le, ">=": sp.Ge}
+
+
+def resolver_literal(rel: Relacion, variable: sp.Symbol) -> sp.Expr:
+    """Ecuación literal: de primer grado en la incógnita y con otras letras
+    (parámetros), p. ej. «3x + m + 1 = 2x + 2m» → m − 1. Sólo si, ya
+    desarrollada, la incógnita queda en grado 1 con coeficiente no nulo; la
+    solución vale para los valores de los parámetros que no anulan ese
+    coeficiente."""
+    if rel.op != "=":
+        raise ErrorNoSoportado("sólo se admiten ecuaciones o inecuaciones de una incógnita")
+    diferencia = sp.expand(rel.izquierda - rel.derecha)
+    try:
+        polinomio = sp.Poly(diferencia, variable)
+    except sp.PolynomialError as error:
+        raise ErrorNoSoportado("la ecuación literal no es de primer grado en la incógnita") from error
+    if polinomio.degree() < 1:
+        raise ErrorNoSoportado("la ecuación literal no tiene una solución única")
+    if polinomio.degree() != 1:
+        raise ErrorNoSoportado("la ecuación literal no es de primer grado en la incógnita")
+    a, b = polinomio.all_coeffs()
+    if sp.simplify(a) == 0 or any(s in a.free_symbols | b.free_symbols for s in (variable,)):
+        raise ErrorNoSoportado("la ecuación literal no tiene una solución única")
+    return sp.factor(sp.cancel(-b / a))
 
 
 def resolver_relacion(rel: Relacion, variable: sp.Symbol) -> sp.Set:

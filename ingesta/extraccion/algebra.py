@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 import sympy as sp
 
 from verificador.base import ErrorVerificacion, Limites
-from verificador.normalizar import Relacion, analizar_enunciado, resolver_relacion, simbolo_variable
+from verificador.normalizar import Relacion, analizar_enunciado, resolver_literal, resolver_relacion, simbolo_variable
 from verificador.verificar import verificar_cadena, verificar_ejercicio
 
 from . import aritmetica as A
@@ -102,6 +102,11 @@ class Item:
         return isinstance(self.valor, sp.FiniteSet) and all(v.is_rational for v in self.valor)
 
     @property
+    def literal(self) -> bool:
+        """Ecuación con parámetros: la solución es una expresión en letras."""
+        return isinstance(self.valor, sp.FiniteSet) and any(v.free_symbols for v in self.valor)
+
+    @property
     def entera(self) -> bool:
         return isinstance(self.valor, sp.FiniteSet) and all(v.is_integer for v in self.valor)
 
@@ -129,6 +134,20 @@ def formatear_conjunto(sol: sp.Set) -> str:
     raise NoAlgebraico("la solución no es un conjunto finito ni un intervalo")
 
 
+def _una_fraccion(e: sp.Expr) -> str:
+    """«2r/5 − q/5» → «\\frac{2 r - q}{5}»; sin denominador, el polinomio ordenado."""
+    numerador, denominador = sp.together(e).as_numer_denom()
+    numerador, denominador = sp.expand(numerador), sp.expand(denominador)
+    if denominador == 1:
+        return latex_ordenado(numerador)
+    if denominador.could_extract_minus_sign():
+        numerador, denominador = -numerador, -denominador
+    signo = ""
+    if numerador.could_extract_minus_sign() and not numerador.is_Add:
+        signo, numerador = "- ", -numerador
+    return f"{signo}\\frac{{{latex_ordenado(numerador)}}}{{{latex_ordenado(denominador)}}}"
+
+
 def _grado(e: sp.Expr) -> int:
     try:
         return int(sp.Poly(e, *sorted(e.free_symbols, key=str)).total_degree()) if e.free_symbols else 0
@@ -146,6 +165,19 @@ def analizar(katex: str, instruccion: str | None = None) -> Item:
         raise NoAlgebraico("no se pudo leer la fórmula") from e
     if isinstance(s, Relacion):
         libres = s.izquierda.free_symbols | s.derecha.free_symbols
+        if s.op == "=" and X in libres and len(libres) > 1 and not any(str(v) in "yz" for v in libres - {X}):
+            # Ecuación literal («Resuelve en x: 3x + m + 1 = 2x + 2m»): las otras
+            # letras son parámetros; la solución es una expresión en ellas.
+            try:
+                sol = resolver_literal(s, X)
+            except ErrorVerificacion as e:
+                raise NoAlgebraico(e.motivo) from e
+            # «a/5 + 2b/5» se escribe como en el libro: una sola fracción.
+            respuesta = _una_fraccion(sol)
+            item = Item(t, "ecuacion", "resolver", sp.FiniteSet(sol), respuesta, s, 1, {str(v) for v in libres})
+            if not _verificado(item.katex, item.respuesta):
+                raise NoAlgebraico("el verificador no acepta la respuesta calculada")
+            return item
         if len(libres) != 1:
             raise NoAlgebraico("no es una ecuación de una incógnita" if libres else "no tiene incógnita")
         letra = str(next(iter(libres)))
@@ -225,6 +257,8 @@ def _voz_factor(f: sp.Expr) -> str:
         return _voz_potencia(base, f.exp)
     if f.is_Add:
         return f"el paréntesis {voz(f)}"
+    if f.is_Pow or f.is_Mul:
+        return voz_katex(sp.latex(f))  # «1/(a + b)», potencias con exponente no natural
     return voz(f)
 
 
@@ -232,10 +266,13 @@ def voz(e: object) -> str:
     """Lectura en español, sin LaTeX: «tres equis al cuadrado más cinco»."""
     if isinstance(e, sp.Set):
         if isinstance(e, sp.FiniteSet):
-            return " o ".join(f"equis igual a {voz(v)}" for v in sorted(e, key=float))
+            valores = list(e) if any(v.free_symbols for v in e) else sorted(e, key=float)
+            return " o ".join(f"equis igual a {voz(v)}" for v in valores)
         return formatear_conjunto(e).replace("\\le", "menor o igual que").replace("\\ge", "mayor o igual que") \
             .replace("<", "menor que").replace(">", "mayor que").replace("x", "equis")
     e = sp.sympify(e)
+    if e.free_symbols and sp.denom(sp.together(e)).free_symbols:
+        return voz_katex(sp.latex(e))  # «−ab/(a + b)»: se lee como está escrita
     if e.is_Rational:
         return A.numero_en_voz(A.Fraction(int(e.p), int(e.q)))
     if e.is_Pow and e.exp == sp.Rational(1, 2):
@@ -577,8 +614,11 @@ def _aceptable(item: Item, otro: Item) -> bool:
             return False
         if item.racional and not otro.racional:
             return False
-        if len(otro.valor) != len(item.valor):
+        if len(otro.valor) != len(item.valor) or otro.literal != item.literal:
             return False
+        if item.literal:  # la solución sigue siendo un polinomio en los parámetros si lo era
+            return all(sp.denom(sp.together(v)) == 1 for v in otro.valor) or not all(
+                sp.denom(sp.together(v)) == 1 for v in item.valor)
         return all(abs(float(v)) <= 99 for v in otro.valor)
     if item.tipo == "inecuacion":
         mismo_sentido = isinstance(item.valor, sp.Interval) and isinstance(otro.valor, sp.Interval) and (
@@ -1122,7 +1162,12 @@ def igualdad(katex: str) -> tuple[str, str, None] | None:
     formula = f"{item.katex} \\implies x = {item.respuesta}"
     if not verificar_cadena(formula).ok:
         return None
-    return formula, f"si {voz_katex(item.katex)}, entonces equis vale {voz(next(iter(item.valor)))}", None
+    condicion = ""
+    if item.literal:
+        coeficiente = sp.Poly(sp.expand(item.expr.izquierda - item.expr.derecha), X).all_coeffs()[0]
+        if coeficiente.free_symbols:  # «(m − 2)x = m² − 4»: vale si m − 2 no es cero
+            condicion = f", siempre que {voz(coeficiente)} no sea cero"
+    return formula, f"si {voz_katex(item.katex)}, entonces equis vale {voz(next(iter(item.valor)))}{condicion}", None
 
 
 def igualdades_de_regla(katex: str) -> list[tuple[str, str, None]]:
