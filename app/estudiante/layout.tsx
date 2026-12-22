@@ -4,7 +4,6 @@ import { LogOut } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { Cabecera } from "@/components/cabecera";
 import { LogoColegio } from "@/components/logo-colegio";
-import { Mascota } from "@/components/estudiante/mascota";
 import { NavegacionInferior, NavegacionLateral } from "@/components/estudiante/navegacion-alumno";
 import { institucionDeUsuario, type InstitucionVisible } from "@/lib/instituciones/datos";
 import { ETIQUETA_ROL } from "@/lib/rbac";
@@ -96,10 +95,15 @@ export default async function LayoutEstudiante({
         <div className="pointer-events-none absolute -bottom-24 -left-20 h-72 w-72 rounded-full bg-[#2ca447]/25 blur-3xl" aria-hidden="true" />
         <Marca />
         <NavegacionLateral />
-        <div className="relative mt-auto rounded-2xl bg-white/10 p-4 pt-3 ring-1 ring-white/15">
-          <Mascota id="mascota-lateral" decorativa className="ml-auto h-16 w-16" />
-          <p className="text-sm font-semibold text-white/90">Sueña. Aprende. Supérate.</p>
-          <p className="mt-1 text-xs text-white/60">Tu tutor te acompaña en cada paso.</p>
+        <div className="relative mt-auto flex flex-col items-center gap-2 pb-4 text-center">
+          <span className="font-serif text-7xl font-bold leading-none text-[#84d494] drop-shadow-[0_6px_18px_rgba(132,212,148,0.35)]" aria-hidden="true">
+            π
+          </span>
+          <p className="text-base font-semibold leading-snug text-white/90">
+            Sueña. Aprende.
+            <br />
+            Supérate.
+          </p>
         </div>
       </aside>
 

@@ -12,12 +12,15 @@ export function Mascota({
   birrete = false,
   id = "mascota",
   decorativa = false,
+  tableta = false,
 }: {
   className?: string;
   animo?: "feliz" | "pensando" | "celebra";
   birrete?: boolean;
   id?: string;
   decorativa?: boolean;
+  /** Sostiene una tableta con la «M» (la tarjeta del tutor del panel). */
+  tableta?: boolean;
 }) {
   const cuerpo = `${id}-cuerpo`;
   const pantalla = `${id}-pantalla`;
@@ -100,6 +103,16 @@ export function Mascota({
         <g>
           <path d="M100 42V26" stroke="#b4e7bd" strokeWidth="4" strokeLinecap="round" />
           <circle cx="100" cy="22" r="7" fill="#4fbb66" />
+        </g>
+      )}
+
+      {tableta && (
+        <g transform="rotate(-8 100 176)">
+          <rect x="70" y="150" width="60" height="46" rx="8" fill="#1b6e30" />
+          <rect x="75" y="155" width="50" height="36" rx="5" fill="#2ca447" />
+          <path d="M89 182v-17l11 9 11-9v17" fill="none" stroke="#d4f5da" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="70" cy="180" r="8" fill="#dcebdf" stroke="#b4e7bd" strokeWidth="1.5" />
+          <circle cx="130" cy="180" r="8" fill="#dcebdf" stroke="#b4e7bd" strokeWidth="1.5" />
         </g>
       )}
     </svg>
