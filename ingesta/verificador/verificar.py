@@ -46,6 +46,7 @@ from .latex import (
     ubicar_huecos,
     validar_locucion,
 )
+from .sistemas import Sistema, analizar_par, analizar_sistema, cumple, es_sistema, formatear_par
 from .normalizar import (
     Relacion,
     analizar_enunciado,
@@ -115,6 +116,11 @@ def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Se
 
 
 def _comprobar(enunciado: object, respuesta: object, variable: str, lim: Limites) -> tuple[bool, str]:
+    if es_sistema(enunciado):  # sistema 2×2: la respuesta es el par (x; y)
+        sistema = analizar_sistema(enunciado, lim)  # type: ignore[arg-type]
+        par = analizar_par(respuesta, lim)
+        ok = all(expresiones_iguales(a, b) for a, b in zip(sistema.solucion, par))
+        return ok, formatear_par(sistema.solucion)
     esperado = _solucion(enunciado, variable, lim)
     dada = analizar_respuesta(respuesta, variable, lim)
     return coinciden(esperado, dada), formatear(esperado)
@@ -305,6 +311,8 @@ class _Paso:
     #: Diferencia `izquierda - derecha` de la relación (para sustituir).
     diferencia: sp.Expr | None = None
     op: str | None = None
+    #: Sistema 2×2 (cada paso de su resolución es otro sistema).
+    sistema: Sistema | None = None
 
 
 _RELACIONES_SP = {"<": sp.Lt, ">": sp.Gt, "<=": sp.Le, ">=": sp.Ge}
@@ -312,6 +320,8 @@ _RELACIONES_SP = {"<": sp.Lt, ">": sp.Gt, "<=": sp.Le, ">=": sp.Ge}
 
 def _validar_enunciado(texto: str, x: sp.Symbol, lim: Limites) -> _Paso:
     """Valida UN enunciado de la cadena, de forma independiente."""
+    if es_sistema(texto):
+        return _Paso(True, sistema=analizar_sistema(texto, lim))
     prop = analizar_proposicion(texto, lim)
     if prop.op is None:
         raise ErrorNoSoportado("cada enunciado de la cadena debe ser una igualdad o una desigualdad")
@@ -365,6 +375,20 @@ class _ErrorImplicacion(ErrorVerificacion):
 
 def _comprobar_implicacion(anterior: _Paso, siguiente: _Paso, x: sp.Symbol) -> None:
     """¿Todo lo que cumple `anterior` cumple `siguiente`? Si no se puede decidir, falla."""
+    if anterior.sistema is not None or siguiente.sistema is not None:
+        if anterior.sistema is None:
+            raise ErrorNoSoportado("un sistema no se deduce de una sola ecuación")
+        punto = anterior.sistema.solucion
+        if siguiente.sistema is not None:
+            valido = cumple(siguiente.sistema, punto)
+        elif siguiente.op == "=" and siguiente.diferencia is not None:
+            valido = expresiones_iguales(siguiente.diferencia.subs({x: punto[0], sp.Symbol("y"): punto[1]}),
+                                         sp.Integer(0))
+        else:
+            raise ErrorNoSoportado("no se puede decidir si la implicación es válida")
+        if not valido:
+            raise _ErrorImplicacion("no se deduce del sistema anterior")
+        return
     if anterior.conjunto is not None and siguiente.conjunto is not None:
         sobrante = sp.Complement(anterior.conjunto, siguiente.conjunto)
         if sobrante == sp.S.EmptySet:
@@ -435,7 +459,8 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     normalizada = None
     if fallido is None and ultimo is not None:
         resultado_final = ultimo.conjunto if ultimo.conjunto is not None else ultimo.soluciones
-        normalizada = formatear(resultado_final) if resultado_final is not None else None
+        normalizada = (formatear_par(ultimo.sistema.solucion) if ultimo.sistema is not None else
+                       formatear(resultado_final) if resultado_final is not None else None)
     detalle = {"enunciados": informe}
     if fallido is not None:
         detalle["enunciado_fallido"] = fallido["indice"]

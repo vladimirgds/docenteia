@@ -425,6 +425,26 @@ def _es_aritmetica(katex: str) -> bool:
         return False
 
 
+def _metodo_sistema(c: tuple) -> str | None:
+    cad = c[1]
+    return cad.item.metodo if isinstance(cad, AL.Cadena) and cad.item.tipo == "sistema" else None
+
+
+def _metodos_de_sistema(cadenas: list[tuple], elegidas: list[tuple]) -> None:
+    """Sistemas (T29): cada método que el libro resuelve (reducción, sustitución,
+    igualación) tiene su procedimiento; entra en lugar del más corto de un
+    método repetido."""
+    for c in cadenas:
+        metodo = _metodo_sistema(c)
+        if metodo is None or c in elegidas or metodo in {_metodo_sistema(e) for e in elegidas}:
+            continue
+        repetidos = [e for e in elegidas if _metodo_sistema(e)
+                     and sum(_metodo_sistema(o) == _metodo_sistema(e) for o in elegidas) > 1]
+        if repetidos:
+            elegidas.remove(min(repetidos, key=lambda e: _largo_procedimiento(e[1])))
+            elegidas.append(c)
+
+
 def _otra_igualdad_algebraica(formula: str) -> tuple[str, str, None] | None:
     """Una sola igualdad con letras: el ejemplo es una variante (otros números)."""
     primero = _RE_IMPLICA.split(formula)[0]
@@ -435,6 +455,8 @@ def _otra_igualdad_algebraica(formula: str) -> tuple[str, str, None] | None:
         return None
     if v is None:
         return None
+    if v.tipo == "sistema":
+        return AL.implicacion_sistema(v)
     katex = (f"{v.katex} \\implies x = {v.respuesta}" if v.tipo == "ecuacion" and "\\implies" in formula
              else f"{v.katex} = {v.respuesta}" if v.tipo == "expresion" else None)
     if katex is None or not AL.verificar_cadena(katex).ok:
@@ -1044,6 +1066,11 @@ class _Ensamblador:
         """Ejemplo resuelto con letras: los pasos del libro (el cliente autoriza
         copiar procedimientos), comprobados con SymPy."""
         piezas: list[tuple[str, str | None]] = []
+        if b.katex and AL.SI.es_sistema(AL.SI.normalizar(b.katex.strip())):
+            try:
+                return AL.cadena([(b.katex, None)], b.texto)  # los pasos los escribe el sistema
+            except AL.NoAlgebraico:
+                return None
         if b.katex:
             semejantes = (AL.exponentes_iguales(b.katex)
                           if _RE_SEMEJANTES.search(b.katex + " " + (b.texto or "")) else [])
@@ -1120,7 +1147,8 @@ class _Ensamblador:
         if titulos[titulo] > 1:
             titulo = f"{titulo} ({titulos[titulo]})"
         que = {"reducir": "reducir esta expresión", "factorizar": "factorizar esta expresión"}.get(
-            item.accion, "resolver esta inecuación" if item.tipo == "inecuacion" else "resolver esta ecuación")
+            item.accion, "resolver esta inecuación" if item.tipo == "inecuacion" else
+            "resolver este sistema" if item.tipo == "sistema" else "resolver esta ecuación")
         previo = f"{item.contexto} " if item.contexto else ""
         proc = {
             "orden": 0,
@@ -1171,6 +1199,7 @@ class _Ensamblador:
         # (con pasos) antes que los ejemplos sueltos de la introducción.
         elegidas = sorted(cadenas, key=lambda c: -_largo_procedimiento(c[1])
                           - (10 if isinstance(c[1], EC.Ecuacion) and c[0].pasos else 0))[:MAX_PROCEDIMIENTOS]
+        _metodos_de_sistema(cadenas, elegidas)
         elegidas.sort(key=lambda c: cadenas.index(c))
         for c in cadenas:
             if c not in elegidas:

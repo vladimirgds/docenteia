@@ -64,7 +64,8 @@ def test_analiza_y_calcula(katex, instruccion, respuesta):
 
 
 @pytest.mark.parametrize("katex,motivo", [
-    ("\\begin{cases} x+y=7 \\\\ x-y=1 \\end{cases}", "sistema"),
+    # T29: los sistemas lineales 2×2 ya se leen; uno no lineal sigue sin admitirse.
+    ("\\begin{cases} xy=12 \\\\ x+y=7 \\end{cases}", "primer grado"),
     ("p+q=9, pq=14", "condiciones"),
     ("5x^{m} + 2x^{4} \\equiv 7x^{4}", "≡"),
     ("A = [-2; 5\\rangle", "intervalos"),

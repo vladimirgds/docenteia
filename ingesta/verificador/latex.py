@@ -107,7 +107,7 @@ class Hueco:
     es_argumento: bool
 
 
-_CON_ARGUMENTOS = _FRACCIONES | _TEXTO | {"sqrt", "mathbb"}
+_CON_ARGUMENTOS = _FRACCIONES | _TEXTO | {"sqrt", "mathbb", "begin", "end"}  # «\\begin{cases}» no es un hueco
 
 
 def _es_argumento_de_comando(texto: str, inicio: int) -> bool:
@@ -574,6 +574,14 @@ def validar_latex(texto: str, limites: Limites | None = None) -> InformeLatex:
     try:
         if not isinstance(texto, str) or not texto.strip():
             raise ErrorLatexMalFormado("fórmula vacía")
+        from .sistemas import es_sistema, filas
+
+        if es_sistema(texto):  # sistema 2×2: se valida fila por fila
+            comprobar_sin_huecos(texto)
+            for fila in filas(texto):
+                normalizar_latex(fila, lim)
+                latex_a_plano(fila, lim)
+            return InformeLatex(True, texto.strip())
         normalizado = normalizar_latex(texto, lim)
         comprobar_sin_huecos(texto)
         for enunciado in dividir_implicaciones(texto, lim):

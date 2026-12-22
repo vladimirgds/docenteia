@@ -37,6 +37,14 @@ export function latexAMotor(texto: string): string {
     .replace(/\\[()[\]]/g, " ")
     // Paréntesis escalables y espaciado tipográfico.
     .replace(/\\left\s*|\\right\s*/g, "")
+    // Sistema de ecuaciones (T29): `\begin{cases} x + y = 6 \\ x - y = 2 \end{cases}`
+    // son filas, no huecos: `{cases}` es el nombre del entorno. Queda
+    // «x + y = 6 ; x - y = 2», que el motor no resuelve (sin verificar, que es
+    // lo honesto) y que el validador ya no confunde con una plantilla.
+    .replace(/\\begin\s*\{(?:cases|array|aligned)\}(?:\s*\{[a-z|]*\})?/g, " ")
+    .replace(/\\end\s*\{(?:cases|array|aligned)\}/g, " ")
+    .replace(/\\\\/g, " ; ")
+    .replace(/&/g, " ")
     .replace(/\\[,;!:> ]|\\quad|\\qquad/g, " ")
     // Operadores.
     .replace(/\\cdot|\\times|\\ast/g, "*")

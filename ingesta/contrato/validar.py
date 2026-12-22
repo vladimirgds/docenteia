@@ -31,6 +31,7 @@ from verificador.latex import (
     validar_locucion,
 )
 from verificador.normalizar import analizar_respuesta
+from verificador.sistemas import analizar_par, es_sistema
 from verificador.verificar import Resultado, verificar_ejercicio, verificar_lote
 
 from .catalogo import CatalogoCNEB, clave_diagnostico
@@ -735,7 +736,10 @@ class _Validador:
         if self._ya_fallo(ruta_respuesta) or not self._latex(enunciado, ruta_enunciado):
             return
         try:
-            analizar_respuesta(respuesta, "x", self.p.limites)
+            if es_sistema(enunciado):
+                analizar_par(respuesta, self.p.limites)  # sistema 2×2: par (x; y)
+            else:
+                analizar_respuesta(respuesta, "x", self.p.limites)
         except ErrorVerificacion as error:
             self.rec.error("formato_respuesta_invalido", CONTENIDO, ruta_respuesta,
                            f"la respuesta no tiene un formato admitido: {error.motivo}", origen="T1")
