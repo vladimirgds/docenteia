@@ -10,12 +10,18 @@ import {
   puedeEscribirEnInstitucion,
   puedeLeerDeInstitucion,
 } from "@/lib/docente/api";
+import { dondeEjerciciosVisibles, seleccionTema } from "@/lib/docente/bancos";
+import { editaPublicado, esTemaImportado, importadoPublicado } from "@/lib/docente/importado";
+import { CAMPOS_GUION, clonaPara, guardarGuion, superponerGuiones } from "@/lib/docente/copia-escritura";
 import { puedeSerPadre, temaActualizacionSchema, type Estado, type Motor } from "@/lib/docente/curriculo";
-import { SELECCION_TEMA, normalizarEtiquetas, reglasParaGuardar } from "@/lib/docente/temas";
+import { normalizarEtiquetas, reglasParaGuardar } from "@/lib/docente/temas";
 import { normalizarLatex } from "@/lib/matematicas";
 import { camposDeValidacion, pasosJson } from "@/lib/docente/ejercicios";
 import { validarEjercicio } from "@/lib/docente/validador";
 import type { Parametro } from "@/lib/docente/parametros";
+import { motivoParaArchivar, tieneActividad, usoDeTemas } from "@/lib/docente/uso-contenido";
+import { motivoParaNoBorrarTema } from "@/lib/docente/borrado-tema";
+import { borrarSiHuerfanas } from "@/lib/imagenes/almacen";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,9 +39,15 @@ export async function GET(_req: Request, { params }: Contexto) {
     const tema = await prisma.nodoConocimiento.findUnique({
       where: { id },
       select: {
-        ...SELECCION_TEMA,
+        // El recuento de ejercicios sigue la misma regla de visibilidad.
+        ...seleccionTema(permiso.quien),
         reglas: { orderBy: { orden: "asc" } },
+        // Sólo los ejercicios que quien pregunta puede ver: el catálogo que le
+        // alcanza y SU banco privado. Los ejercicios privados de otro docente
+        // cuelgan del mismo tema, pero no son suyos (ni su enunciado ni su
+        // respuesta). Misma regla que el listado de ejercicios.
         ejercicios: {
+          where: dondeEjerciciosVisibles(permiso.quien),
           orderBy: { creadoEn: "desc" },
           select: {
             id: true,
@@ -84,8 +96,56 @@ export async function PATCH(req: Request, { params }: Contexto) {
     if (!actual) return noEncontrado("El tema");
     // Aislamiento curricular (cierre HITO 4): 404, no 403 —igual que en
     // materias—.
+    // COPY-ON-WRITE (bloque E, T22; IC §C «si un docente edita un guion»): en
+    // un tema del catálogo BASE, un docente adapta SU guion —título,
+    // descripción, objetivos y etiquetas— para su colegio. El original no
+    // cambia para nadie más; los ids no cambian (subtemas, ejercicios y
+    // progreso siguen colgando de él). Ver lib/docente/copia-escritura.ts.
+    const colegioClon = clonaPara(permiso.quien, actual);
+    if (colegioClon) {
+      const maestra = await prisma.nodoConocimiento.findUnique({ where: { id } });
+      if (!maestra || maestra.estado === "ARCHIVADO") return noEncontrado("El tema");
+      // El formulario manda todos los campos: sólo se rechaza lo que de verdad
+      // CAMBIA fuera del guion. Las reglas del tema no se adaptan por colegio
+      // (decisión E-2: sólo guion, ejemplos y ejercicios) y se ignoran aquí.
+      const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const otros = Object.entries(datos).filter(
+        ([k, v]) =>
+          v !== undefined &&
+          k !== "reglas" &&
+          !(CAMPOS_GUION as readonly string[]).includes(k) &&
+          !igual(v, (maestra as Record<string, unknown>)[k]),
+      );
+      if (otros.length > 0) {
+        return conflicto(
+          `De un tema del catálogo de la plataforma sólo puedes adaptar, para tu colegio, el título, la descripción, los objetivos y las etiquetas (no: ${otros.map(([k]) => k).join(", ")}).`,
+        );
+      }
+      const guion = {
+        ...(datos.titulo !== undefined ? { titulo: datos.titulo } : {}),
+        ...(datos.descripcion !== undefined ? { descripcion: datos.descripcion ?? null } : {}),
+        ...(datos.objetivos !== undefined ? { objetivos: datos.objetivos } : {}),
+        ...(datos.etiquetas !== undefined ? { etiquetas: normalizarEtiquetas(datos.etiquetas) } : {}),
+      };
+      // Sin un cambio real respecto a lo que ya ve el colegio, no se crea versión.
+      const [visto] = await superponerGuiones([{ id: maestra.id, titulo: maestra.titulo, descripcion: maestra.descripcion, objetivos: maestra.objetivos }], [colegioClon]);
+      const cambia = Object.entries(guion).some(([k, v]) => !igual(v, k === "etiquetas" ? maestra.etiquetas : (visto as Record<string, unknown>)[k]));
+      if (cambia) await prisma.$transaction(async (tx) => {
+        await guardarGuion(tx, maestra, colegioClon, permiso.quien.usuarioId, guion);
+        await tx.logAuditoria.create({
+          data: { usuarioId: permiso.quien.usuarioId, accion: "GUION_ADAPTADO", entidad: "NodoConocimiento", entidadId: id, datosNuevos: { institucionId: colegioClon } },
+        });
+      });
+      const tema = await prisma.nodoConocimiento.findUnique({ where: { id }, select: seleccionTema(permiso.quien) });
+      const [conGuion] = await superponerGuiones([tema!], [colegioClon]);
+      return NextResponse.json({ tema: conGuion, revalidados: 0 });
+    }
     if (!puedeEscribirEnInstitucion(permiso.quien, actual.institucionId)) {
       return noEncontrado("El tema");
+    }
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
+    if (esTemaImportado(actual) && editaPublicado(actual.estado, datos)) {
+      return importadoPublicado("tema");
     }
 
     // ── Nunca un tema puede ser su propio antepasado ─────────────────────────
@@ -142,7 +202,7 @@ export async function PATCH(req: Request, { params }: Contexto) {
           // La clave NO se regenera al renombrar: es la referencia estable del
           // tema y hay contenido y enlaces que ya la citan.
         },
-        select: SELECCION_TEMA,
+        select: seleccionTema(permiso.quien),
       });
 
       // ── Reglas: el formulario manda el juego completo ───────────────────────
@@ -263,10 +323,12 @@ export async function PATCH(req: Request, { params }: Contexto) {
 /**
  * Borrado de un tema.
  *
- * Se niega en los dos casos en que borrar destruiría información que no es del
- * docente: cuando cuelgan subtemas (se perderían de vista) y cuando algún
- * alumno ya ha practicado sus ejercicios (se perdería su historial). Para eso
- * está ARCHIVADO, que retira el tema sin romper nada, y así se le dice.
+ * Se niega cuando borrar destruiría información que no es del docente: cuando
+ * cuelgan subtemas (se perderían de vista), cuando algún alumno ya ha
+ * practicado sus ejercicios (se perdería su historial) y, desde R7, cuando el
+ * tema arrastraría contenido que quien borra no podría borrar por separado o
+ * dejaría procedimientos y fichas sin tema (`lib/docente/borrado-tema.ts`).
+ * Para eso está ARCHIVADO, que retira el tema sin romper nada, y así se le dice.
  */
 export async function DELETE(_req: Request, { params }: Contexto) {
   const permiso = await exigirDocente({ escritura: true });
@@ -280,6 +342,8 @@ export async function DELETE(_req: Request, { params }: Contexto) {
       select: {
         id: true,
         titulo: true,
+        clave: true,
+        estado: true,
         institucionId: true,
         _count: { select: { hijos: true, ejercicios: true } },
       },
@@ -288,6 +352,10 @@ export async function DELETE(_req: Request, { params }: Contexto) {
     if (!puedeEscribirEnInstitucion(permiso.quien, tema.institucionId)) {
       return noEncontrado("El tema");
     }
+    // Cierre Hito 1 (F2): lo importado y publicado no se edita en su sitio (ver lib/docente/importado.ts).
+    if (esTemaImportado(tema) && tema.estado === "PUBLICADO") {
+      return importadoPublicado("tema", "borrar");
+    }
 
     if (tema._count.hijos > 0) {
       return conflicto(
@@ -295,21 +363,44 @@ export async function DELETE(_req: Request, { params }: Contexto) {
       );
     }
 
-    const conHistorial = await prisma.registroProgreso.count({ where: { nodoId: id } });
-    if (conHistorial > 0) {
-      return conflicto(
-        `"${tema.titulo}" ya tiene ${conHistorial} intento(s) de alumnos registrados. Archívalo en lugar de borrarlo: así se retira del temario y el historial se conserva.`,
-      );
-    }
+    // Ronda 6: con CUALQUIER actividad de alumnos (intentos, errores, tutoría)
+    // o tareas que lo usen —el tema o uno de sus ejercicios—, no se elimina: se
+    // archiva. Mismo criterio que muestra la pantalla (`lib/docente/uso-contenido`).
+    const uso = (await usoDeTemas([id])).get(id);
+    if (uso && tieneActividad(uso)) return conflicto(motivoParaArchivar(tema.titulo, uso));
 
-    await prisma.$transaction([
-      // Los ejercicios se borran explícitamente: la relación es SetNull, así que
-      // sin esto se quedarían en el banco huérfanos y sin tema.
-      prisma.ejercicio.deleteMany({ where: { nodoId: id } }),
-      prisma.nodoConocimiento.delete({ where: { id } }),
-    ]);
+    // R7: qué arrastra el borrado se decide DENTRO de la transacción y con el
+    // tema bloqueado. `FOR UPDATE` choca con el `FOR KEY SHARE` que toma la
+    // clave foránea al insertar (o mover) un ejercicio, procedimiento, ficha o
+    // subtema hacia este tema: nada nuevo puede colgarse de él entre la
+    // comprobación y el borrado (antes, un ejercicio privado creado en ese
+    // hueco se borraba sin mirar de quién era). Sólo se borran los ejercicios
+    // revisados, por id; si algo no se puede llevar por delante, no se borra
+    // nada (ver lib/docente/borrado-tema.ts).
+    type Borrado = { motivo: string } | { motivo?: undefined; borrados: number; imagenes: (string | null)[] };
+    const resultado = await prisma.$transaction(async (tx): Promise<Borrado> => {
+      await tx.$queryRaw`SELECT "id" FROM "nodos_conocimiento" WHERE "id" = ${id} FOR UPDATE`;
+      const hijos = await tx.nodoConocimiento.count({ where: { padreId: id } });
+      if (hijos > 0) {
+        return { motivo: `"${tema.titulo}" tiene ${hijos} subtema(s). Muévelos o bórralos antes, o archiva el tema.` };
+      }
+      const ejercicios = await tx.ejercicio.findMany({
+        where: { nodoId: id },
+        select: { id: true, ambito: true, autorId: true, institucionId: true, metadatos: true, informeValidacion: true, imagenUrl: true },
+      });
+      const procedimientos = await tx.procedimiento.count({ where: { nodoId: id } });
+      const fichas = await tx.fichaMetodo.count({ where: { nodoId: id } });
+      const motivo = motivoParaNoBorrarTema(permiso.quien, tema.titulo, ejercicios, { procedimientos, fichas });
+      if (motivo) return { motivo };
 
-    return NextResponse.json({ borrado: true, ejercicios: tema._count.ejercicios });
+      await tx.ejercicio.deleteMany({ where: { nodoId: id, id: { in: ejercicios.map((e) => e.id) } } });
+      await tx.nodoConocimiento.delete({ where: { id } });
+      return { borrados: ejercicios.length, imagenes: ejercicios.map((e) => e.imagenUrl) };
+    });
+    if (resultado.motivo !== undefined) return conflicto(resultado.motivo);
+    await borrarSiHuerfanas(resultado.imagenes);
+
+    return NextResponse.json({ borrado: true, ejercicios: resultado.borrados });
   } catch (e) {
     return fallo(e, "docente/temas:borrar");
   }

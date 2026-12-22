@@ -19,7 +19,7 @@ import { INVITACION_A_RESPONDER, PSELight } from "@/public/pseLight.js";
 import { TTS } from "@/public/tts.js";
 import type { EstadoAvatar, EstadoControles, LSG, UIPSELight } from "@/public/pseLight";
 
-import { Avatar2D } from "@/components/leccion/avatar-2d";
+import { TutorLeccion } from "@/components/leccion/tutor-leccion";
 import { PanelAnimado } from "@/components/leccion/pizarra-animada";
 import type { EstadoPedagogico } from "@/lib/leccion/sincronizacion";
 import type { OperacionPaso, PasoSemantico } from "@/lib/leccion/marcado";
@@ -157,6 +157,20 @@ export interface TareaActiva {
   intentosPrevios: number;
 }
 
+/**
+ * Un tema SIN MOTOR (ronda 7, p. ej. «Conjuntos»): no tiene lección con
+ * corrección automática; su tarjeta lleva a las explicaciones que el profesor
+ * publique para él en la pizarra.
+ */
+export interface TemaSinMotorVista {
+  id: string;
+  titulo: string;
+  descripcion: string | null;
+  subtemas: string[];
+  /** Explicaciones publicadas (del tema y sus subtemas) que el alumno puede abrir. */
+  explicaciones: number;
+}
+
 /** Un ejercicio ya resuelto de la tarea, para la miga de pan y su revisión. */
 interface DetalleEjercicio {
   enunciado: string;
@@ -168,6 +182,7 @@ interface DetalleEjercicio {
 
 export function Aula({
   temas = TEMAS_LECCION,
+  temasSinMotor = [],
   reglas = [],
   progreso = [],
   curso = null,
@@ -183,6 +198,8 @@ export function Aula({
    * de QA lo monta sin servidor).
    */
   temas?: readonly TemaLeccion[];
+  /** Los temas sin motor que le corresponden (ronda 7). */
+  temasSinMotor?: readonly TemaSinMotorVista[];
   reglas?: ReglaVista[];
   progreso?: ProgresoTema[];
   /** Curso del alumno, para poder decírselo en pantalla. */
@@ -1899,6 +1916,34 @@ export function Aula({
               </Card>
             );
           })}
+          {temasSinMotor.map((t) => (
+            <Card key={t.id} className="flex flex-col" data-testid="tema-sin-motor">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg">{t.titulo}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col gap-3">
+                {t.descripcion && <p className="text-sm text-muted-foreground">{t.descripcion}</p>}
+                {t.subtemas.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {t.subtemas.length === 1 ? "Subtema" : "Subtemas"}: {t.subtemas.join(" · ")}
+                  </p>
+                )}
+                <div className="mt-auto pt-1">
+                  {t.explicaciones > 0 ? (
+                    <Button size="sm" asChild>
+                      <Link href={`/estudiante/pizarra?tema=${t.id}`}>
+                        Ver explicaciones ({t.explicaciones})
+                      </Link>
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Tu profesor todavía no ha publicado explicaciones de este tema.
+                    </p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       </div>
     );
@@ -2137,9 +2182,10 @@ export function Aula({
         <div className="space-y-4">
           <Card>
             <CardContent className="flex flex-col items-center gap-3 pt-6">
-              <Avatar2D
+              <TutorLeccion
                 estado={avatarPizarra ?? estadoAvatar}
                 hablando={hablando}
+                turnoDelAlumno={revisando == null && !!pregunta}
                 // "Al hacer clic en los círculos de los ejercicios previos, el
                 // avatar vuelve a solicitar que se resuelva el ejercicio como
                 // si estuviera pendiente" (corrección QA): `pregunta` sigue
