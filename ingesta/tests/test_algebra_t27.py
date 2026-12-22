@@ -333,3 +333,77 @@ def test_capitulo_de_teoria_deriva_metodo_ejercicios_y_procedimientos():
     assert all("semejantes" in p["introduccion_avatar"] for p in b.paquete["procedimientos"])
     otros = [h for h in b.informe["hallazgos"] if h["codigo"] != "revision_humana_pendiente"]
     assert not [h for h in otros if h["severidad"] == "error"], otros
+
+
+# ── Lectura real del modelo: fórmulas en el texto y bloques sueltos ─────────
+
+def paginas_teoria_como_el_modelo() -> list[dict]:
+    """Como lee el modelo un capítulo de teoría: «Ejemplo:» y la fórmula en
+    bloques separados, fórmulas en línea con $…$ y el campo katex vacío, y un
+    exponente 1 escrito («9y^1»)."""
+    return [{"pagina": 40, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("titulo", "TÉRMINOS ALGEBRAICOS"),
+        bloque("definicion", "Un término algebraico une números y letras mediante la multiplicación."),
+        bloque("ejemplo_resuelto", "Ejemplo:"),
+        bloque("ejemplo_resuelto", "9y", katex="9y^1"),
+        bloque("ejemplo_resuelto", "Ejemplo:"),
+        bloque("nota", "Un término puede tener varias letras. Ejemplo: $4m^2n^5$"),
+    ]}, {"pagina": 41, "tipo_pagina": "evaluacion", "descartado": [], "bloques": [
+        bloque("ejercicio", "Si los términos $5y^{n+4}$ y $2y^{9}$ tienen el mismo exponente, halla n."),
+        bloque("ejercicio", "Une cada frase con su número."),
+        bloque("ejercicio", "¿Cuántas letras hay entre la A y la D?"),
+    ]}]
+
+
+def test_formulas_en_linea_se_leen():
+    b = armar_capitulo(paginas_teoria_como_el_modelo(), DatosCapitulo(numero=5), cargar_catalogo(CATALOGO), POLITICA)
+    origenes = [e["revision_humana"]["motivos"][0] for e in b.paquete["ejercicios"]]
+    assert any("pág. 41" in o for o in origenes), origenes  # el ejercicio con $…$ sirvió de molde
+    assert not any("$" in (d.get("detalle") or "") and "sin expresión" in d["motivo"] for d in b.descartes)
+
+
+def test_capitulo_de_teoria_como_lo_lee_el_modelo_es_importable():
+    b = armar_capitulo(paginas_teoria_como_el_modelo(), DatosCapitulo(numero=5), cargar_catalogo(CATALOGO), POLITICA)
+    r = b.resumen
+    formulas = [m["formula_katex"] for m in b.paquete["metodos"]]
+    assert "9y = 9 \\cdot y" in formulas and not any("^1" in f for f in formulas), formulas
+    assert r["ejercicios"] >= 9 and all(r["ejercicios_por_nivel"][n] >= 3 for n in ("Básico", "Intermedio", "Avanzado"))
+    assert r["procedimientos"] >= 3 and r["plantillas"] >= 3
+    assert any(sorted(e["variables"]) == ["a", "b", "c"] for e in b.paquete["ejercicios"] if e["es_plantilla"])
+    errores = [h for h in b.informe["hallazgos"] if h["severidad"] == "error" and h["codigo"] != "revision_humana_pendiente"]
+    assert not errores, errores
+
+
+def test_capitulo_de_teoria_sin_ninguna_formula_legible():
+    """Si el modelo no deja ni una fórmula, el sistema escribe el método y los
+    ejercicios desde la definición (decisión del cliente), marcados como propios."""
+    paginas = [{"pagina": 40, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("titulo", "TÉRMINOS ALGEBRAICOS"),
+        bloque("definicion", "Un término algebraico une números y letras mediante la multiplicación."),
+        bloque("ejercicio", "Une cada frase con su número."),
+    ]}]
+    b = armar_capitulo(paginas, DatosCapitulo(numero=5), cargar_catalogo(CATALOGO), POLITICA)
+    assert b.paquete["metodos"][0]["formula_katex"].startswith("6a^{3}b^{2}")
+    assert "escrito por el sistema" in b.paquete["metodos"][0]["revision_humana"]["motivos"][0]
+    assert b.resumen["ejercicios"] >= 9 and b.resumen["procedimientos"] >= 3
+    concretos = [e for e in b.paquete["ejercicios"] if not e["es_plantilla"]]
+    assert all("propio del sistema" in e["revision_humana"]["motivos"][0] for e in concretos)
+    assert all(e["revision_humana"]["pendiente"] for e in b.paquete["ejercicios"])
+    errores = [h for h in b.informe["hallazgos"] if h["severidad"] == "error" and h["codigo"] != "revision_humana_pendiente"]
+    assert not errores, errores
+
+
+def test_capitulo_sin_definicion_de_termino_no_inventa_metodos():
+    """El método propio es sólo para capítulos que definen el término algebraico."""
+    paginas = [{"pagina": 40, "tipo_pagina": "contenido", "descartado": [], "bloques": [
+        bloque("titulo", "SISTEMAS"), bloque("texto", "Un sistema tiene varias ecuaciones."),
+        bloque("ejemplo_resuelto", "2x"),
+    ]}]
+    b = armar_capitulo(paginas, DatosCapitulo(numero=18), cargar_catalogo(CATALOGO), POLITICA)
+    assert b.paquete["metodos"] == [] and b.paquete["ejercicios"] == []
+
+
+def test_exponente_uno_no_se_escribe():
+    assert AL.preparar("7x^1") == "7x" and AL.preparar("x^{1}y^{2}") == "x y^{2}" and AL.preparar("x^{10}") == "x^{10}"
+    with pytest.raises(AL.NoAlgebraico):
+        AL.analizar("7x^1")  # ya está reducido

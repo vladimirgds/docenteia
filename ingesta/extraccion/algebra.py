@@ -68,6 +68,7 @@ def preparar(katex: str) -> str:
     t = t.replace("\\left", "").replace("\\right", "")
     t = t.replace("[", "(").replace("]", ")")  # «x − [5x + 2]»: agrupación
     t = re.sub(r"\\[,;:! ]", " ", t)
+    t = re.sub(r"\^\{\s*1\s*\}|\^1(?![\d.])", "", t)  # «7x^1» es «7x» (exponente 1 que no se escribe)
     t = re.sub(r"\\geqslant|\\geq", r"\\ge", re.sub(r"\\leqslant|\\leq", r"\\le", t))
     return re.sub(r"\s+", " ", separar_letras(t)).strip()
 
@@ -1181,6 +1182,28 @@ def exponentes_iguales(katex: str) -> list[str]:
 
 
 CONTEXTO_SEMEJANTES = "Si los términos son semejantes, los exponentes de cada letra son iguales."
+
+# Igualdades de exponentes escritas por el sistema (números propios, no del
+# libro): «5x^{n+3} y 2x^{7} son semejantes» → n + 3 = 7. Tres por nivel.
+_EXPONENTES_PROPIOS = {
+    "Básico": ["x + 3 = 7", "x + 5 = 11", "x - 2 = 6"],
+    "Intermedio": ["2x - 1 = 9", "3x + 2 = 14", "2x + 5 = 13"],
+    # «2x + 3 = x + 4 + 6» (x^{n+4}·x^{6}): da la plantilla con {a}, {b} y {c}.
+    "Avanzado": ["3x - 2 = x + 8", "4x - 5 = 2x + 7", "2x + 3 = x + 4 + 6"],
+}
+
+
+def ejercicios_de_definicion() -> list[tuple[str, "Item"]]:
+    """Capítulo de teoría con pocos ejercicios (decisión del cliente): el
+    sistema genera los suyos desde la definición de términos semejantes
+    (mismos exponentes). Cada uno verificado; (nivel, ítem)."""
+    salida = []
+    for nivel, ecuaciones in _EXPONENTES_PROPIOS.items():
+        for ecuacion in ecuaciones:
+            item = analizar(ecuacion)
+            item.contexto = CONTEXTO_SEMEJANTES
+            salida.append((nivel, item))
+    return salida
 
 
 # ── Capítulos de teoría: lo que se deriva de las definiciones ───────────────

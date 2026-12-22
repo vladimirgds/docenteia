@@ -66,6 +66,18 @@ del contrato (T1).
 * **Mínimo de 3 plantillas** (IC): si el banco trae menos, se buscan en los
   moldes no usados y en los ejemplos resueltos, y reemplazan un ítem concreto
   del mismo nivel. Si no hay de dónde, queda la advertencia del contrato.
+* **Capítulos de teoría con la lectura real del modelo** (cap. 5 en staging,
+  2026-12-22): el modelo deja las fórmulas en el texto (`$8x^{a+2}$`) con el
+  campo `katex` vacío, separa «Ejemplo:» de su fórmula y escribe `7x^1`.
+  Ahora: las fórmulas en línea pasan al campo `katex`; `x^1` se lee como `x`;
+  el método «Partes de un término algebraico» toma un término de cualquier
+  bloque (sólo si el capítulo define el término algebraico) y, si no queda
+  ninguno legible, usa uno propio (`6a^3b^2`), marcado para revisión. Si el
+  libro no da el mínimo de 9 ejercicios, el sistema escribe los suyos desde la
+  definición de términos semejantes (igualdades de exponentes, tres por nivel,
+  una con `{a}`, `{b}`, `{c}`), marcados «Ejercicio propio del sistema» y con
+  revisión humana pendiente; también sirven para los procedimientos que
+  escribe el sistema.
 * **Voz**: se lee el enunciado tal como está escrito (no la versión
   simplificada por SymPy, que revelaría la respuesta).
 
