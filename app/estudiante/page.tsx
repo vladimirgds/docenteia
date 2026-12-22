@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/card";
 import { DESCRIPCION_NIVEL, ETIQUETA_NIVEL } from "@/lib/diagnostico/clasificar";
 import { rachaDeDiasConsecutivos } from "@/lib/estudiante/racha";
-import { cursoDelPerfil } from "@/lib/curriculo/etapas";
+import { cursoDelPerfil, describirCurso } from "@/lib/curriculo/etapas";
 import { temasDisponiblesPara } from "@/lib/leccion/disponibles";
 import { TEMAS_LECCION, type TemaLeccion } from "@/lib/leccion/temas";
 import { Mascota } from "@/components/estudiante/mascota";
@@ -210,7 +210,9 @@ export default async function PanelEstudiante() {
       <p className="text-sm font-medium text-slate-500">
         {perfil.ciclo || perfil.grado
           ? [perfil.ciclo, perfil.grado].filter(Boolean).join(" · ")
-          : "Perfil académico sin ciclo ni grado indicados."}
+          : perfil.etapa
+            ? describirCurso(perfil.etapa, perfil.curso)
+            : "Perfil académico sin ciclo ni grado indicados."}
       </p>
     </div>
   );
