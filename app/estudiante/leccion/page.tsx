@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { BookOpen } from "lucide-react";
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { Aula, type ProgresoTema, type ReglaVista } from "@/components/leccion/aula";
+import { EncabezadoSeccion, EstadoVacio } from "@/components/estudiante/encabezado-seccion";
 import { TareaDeBanco } from "@/components/estudiante/tarea-de-banco";
 import { ResultadoTarea } from "@/components/estudiante/resultado-tarea";
 import { Button } from "@/components/ui/button";
@@ -303,15 +305,22 @@ export default async function PaginaLeccion({
   // ninguno para su curso, o no se pudo consultar, se dice tal cual.
   if (temas.length === 0 && temasSinMotor.length === 0) {
     return (
-      <div className="space-y-3" data-testid="leccion-sin-temas">
-        <h1 className="text-2xl font-bold">
-          {consultado ? "Todavía no hay temas para tu curso" : "No se pudieron cargar los temas"}
-        </h1>
-        <p className="text-muted-foreground">
-          {consultado
-            ? `Aún no hay temas publicados para ${describirCurso(alumno.etapa, alumno.curso)}. Cuando tu profesor publique uno, aparecerá aquí.`
-            : "Hubo un problema al consultar los temas de tu curso. Vuelve a cargar la página en unos minutos."}
-        </p>
+      <div className="space-y-6">
+        <EncabezadoSeccion
+          icono={<BookOpen aria-hidden="true" />}
+          titulo="Lecciones"
+          descripcion="El tutor te explica el tema paso a paso en la pizarra, con voz, y después practicas con corrección inmediata."
+        />
+        <EstadoVacio
+          testId="leccion-sin-temas"
+          titulo={consultado ? "Todavía no hay temas para tu curso" : "No se pudieron cargar los temas"}
+          mensaje={
+            consultado
+              ? `Aún no hay temas publicados para ${describirCurso(alumno.etapa, alumno.curso)}. Cuando tu profesor publique uno, aparecerá aquí.`
+              : "Hubo un problema al consultar los temas de tu curso. Vuelve a cargar la página en unos minutos."
+          }
+          accion={consultado ? { href: "/estudiante/practica-guiada", texto: "Practicar paso a paso" } : undefined}
+        />
       </div>
     );
   }
