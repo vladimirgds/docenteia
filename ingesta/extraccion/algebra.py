@@ -31,8 +31,11 @@ from verificador.normalizar import Relacion, analizar_enunciado, resolver_litera
 from verificador.sistemas import analizar_sistema, formatear_par
 from verificador.verificar import verificar_cadena, verificar_ejercicio
 
+from verificador import vieta as VV
+
 from . import aritmetica as A
 from . import sistemas as SI
+from . import vieta as VI
 
 
 class NoAlgebraico(ValueError):
@@ -96,8 +99,8 @@ def _renombrar(t: str, vieja: str, nueva: str) -> str:
 @dataclass
 class Item:
     katex: str          # enunciado para la pizarra (y para el verificador)
-    tipo: str           # "expresion" | "ecuacion" | "inecuacion" | "sistema"
-    accion: str         # "reducir" | "factorizar" | "resolver"
+    tipo: str           # "expresion" | "ecuacion" | "inecuacion" | "sistema" | "vieta"
+    accion: str         # "reducir" | "factorizar" | "resolver" | "calcular" (raíces)
     valor: object       # sp.Expr (expresión), sp.Set (relación) o par (x, y) (sistema)
     respuesta: str      # KaTeX que el verificador acepta
     expr: object = None  # sp.Expr del enunciado (expresión) o Relacion
@@ -178,7 +181,30 @@ def _analizar_sistema(t: str) -> Item:
     return item
 
 
+def _analizar_vieta(t: str) -> Item:
+    """Suma, producto… de las raíces de una cuadrática, o el parámetro que cumple una condición."""
+    try:
+        v = VV.analizar_vieta(t, _LIM)
+    except ErrorVerificacion as e:
+        raise NoAlgebraico(e.motivo) from e
+    except Exception as e:
+        raise NoAlgebraico("no se pudo leer la ecuación y lo que se pregunta") from e
+    if v.valor is not None and v.valor.free_symbols:
+        raise NoAlgebraico("lo que se pregunta depende de letras sin condición que las fije")
+    valor = v.valor if v.valor is not None else tuple(v.soluciones)
+    letras = {"x"} | ({str(v.parametro)} if v.parametro is not None else set())
+    item = Item(t, "vieta", "calcular", valor, VV.formatear(v), v, 2, letras)
+    if not _verificado(item.katex, item.respuesta):
+        raise NoAlgebraico("el verificador no acepta la respuesta calculada")
+    return item
+
+
 def analizar(katex: str, instruccion: str | None = None) -> Item:
+    vieta = VI.armar(katex, instruccion, preparar)
+    if vieta is not None:
+        return _analizar_vieta(vieta)
+    if VV.tiene_raices(katex or ""):
+        raise NoAlgebraico("pregunta sobre las raíces x₁, x₂ que no se pudo leer (falta la ecuación o lo que se pide)")
     t = preparar(katex)
     if SI.es_sistema(t):
         return _analizar_sistema(t)
@@ -259,9 +285,23 @@ def _puntaje_sistema(item: Item) -> int:
     return (6 if abs(a1) == abs(a2) or abs(b1) == abs(b2) else 16) + extra
 
 
+def _puntaje_vieta(item: Item) -> int:
+    """Básico: suma o producto con la ecuación ya ordenada. Intermedio: hay que
+    ordenarla, o se halla un parámetro. Avanzado: expresiones como x₁² + x₂²
+    o condiciones con dos valores del parámetro."""
+    v = item.expr
+    extra = 0 if VI.en_general(v) else 6
+    simple = VI.que_pregunta(v) in ("la suma de sus raíces", "el producto de sus raíces")
+    if v.es_condicion:
+        return 14 + extra + (12 if len(v.soluciones) > 1 or not VI.condicion_simple(v) else 0)
+    return 4 + extra + (0 if simple else 10)
+
+
 def puntaje(item: Item) -> int:
     if item.tipo == "sistema":
         return _puntaje_sistema(item)
+    if item.tipo == "vieta":
+        return _puntaje_vieta(item)
     base = item.expr if item.tipo == "expresion" else (item.expr.izquierda - item.expr.derecha)
     return int(sp.count_ops(base)) + 4 * item.grado + len(item.katex) // 12
 
@@ -401,6 +441,13 @@ def voz_katex(t: str) -> str:
             i += len(m.group())
             continue
         if c.isalpha():
+            sub = re.match(r"x_\{?([12])\}?", t[i:])
+            if sub:  # raíces x₁, x₂ («x_1 x_2» se lee «equis uno por equis dos»)
+                if salida and salida[-1] in ("equis uno", "equis dos"):
+                    salida.append("por")
+                salida.append("equis " + ("uno" if sub.group(1) == "1" else "dos"))
+                i += len(sub.group())
+                continue
             salida.append(_NOMBRE_LETRA.get(c, c))
             i += 1
             continue
@@ -415,6 +462,8 @@ def voz_item(item: Item) -> str:
 
 
 def locucion(item: Item) -> str:
+    if item.tipo == "vieta":
+        return VI.locucion(item.expr, voz_katex)
     verbo = {"reducir": "Reduce", "factorizar": "Factoriza", "resolver": "Resuelve"}[item.accion]
     texto = voz_item(item)
     previo = f"{item.contexto} " if item.contexto else ""
@@ -426,6 +475,8 @@ def locucion(item: Item) -> str:
 def pistas(item: Item) -> list[str]:
     if item.tipo == "sistema":
         return SI.pistas(item.metodo)
+    if item.tipo == "vieta":
+        return VI.pistas(item.expr)
     if item.accion == "factorizar":
         return ["Busca primero un factor común a todos los términos y sácalo.",
                 "Si no hay factor común, prueba una identidad: diferencia de cuadrados, trinomio cuadrado "
@@ -484,6 +535,8 @@ def titulo(item: Item) -> str:
     t = item.katex.replace(" ", "")
     if item.tipo == "sistema":
         return SI.titulo(item.metodo)
+    if item.tipo == "vieta":
+        return VI.titulo(item.expr)
     if item.accion == "factorizar":
         return _titulo_factorizar(item.expr)
     if item.tipo == "inecuacion":
@@ -590,6 +643,17 @@ def _rellenar(t: str, valores: dict[str, int]) -> str:
     return t
 
 
+def _literales_utiles(item: Item) -> list[tuple[int, int, int]]:
+    """Los números que se pueden cambiar: en una pregunta de valor sobre raíces,
+    sólo los de la ecuación (lo que se pregunta se conserva); en una condición,
+    también el número de la condición («x₁ + x₂ = 3» → «= 2»)."""
+    literales = [l for l in _literales(item.katex) if l[2] >= 1]
+    if item.tipo == "vieta" and not item.expr.es_condicion:
+        fin = item.katex.index(";")
+        literales = [l for l in literales if l[0] < fin]
+    return literales
+
+
 @dataclass(frozen=True)
 class Plantilla:
     enunciado: str
@@ -614,6 +678,13 @@ def _formula(item: Item, plantilla_texto: str, nombres: list[str]) -> str | None
     texto = plantilla_texto
     for n, c in zip(nombres, comodines):
         texto = texto.replace("{" + n + "}", f"{c}")
+    if item.tipo == "vieta":
+        formula = VI.formula_simbolica(item.expr, texto)
+        if formula is None:
+            return None
+        for n, c in zip(nombres, comodines):
+            formula = re.sub(rf"(?<![A-Za-z\\]){c}(?![A-Za-z])", "{" + n + "}", formula)
+        return formula
     try:
         s = analizar_enunciado(separar_letras(texto), _LIM)
     except Exception:
@@ -668,6 +739,8 @@ def _aceptable(item: Item, otro: Item) -> bool:
             return all(sp.denom(sp.together(v)) == 1 for v in otro.valor) or not all(
                 sp.denom(sp.together(v)) == 1 for v in item.valor)
         return all(abs(float(v)) <= 99 for v in otro.valor)
+    if item.tipo == "vieta":
+        return VI.aceptable(item.expr, otro.expr)
     if item.tipo == "inecuacion":
         mismo_sentido = isinstance(item.valor, sp.Interval) and isinstance(otro.valor, sp.Interval) and (
             (item.valor.start == -sp.oo) == (otro.valor.start == -sp.oo) and (item.valor.end == sp.oo) == (otro.valor.end == sp.oo))
@@ -808,7 +881,9 @@ def plantilla(item: Item, max_huecos: int = 3) -> Plantilla | None:
         return None  # la app no guarda un par como respuesta de plantilla
     if item.accion == "factorizar":
         return _plantilla_factorizar(item)
-    literales = [l for l in _literales(item.katex) if l[2] >= 1]
+    if item.tipo == "vieta" and item.expr.es_condicion:
+        return None  # la respuesta (el parámetro) no se escribe como una fórmula sencilla
+    literales = _literales_utiles(item)
     if not literales:
         return None
     nombres = _nombres_huecos(item)
@@ -825,6 +900,8 @@ def plantilla(item: Item, max_huecos: int = 3) -> Plantilla | None:
             formula = formula_plana(formula)
             if not apta_para_la_app(formula):
                 return None
+            if "{" not in formula:
+                continue  # la respuesta no depende de los huecos («2x² + {a}x + 4»: producto 2)
             bien = True
             for combinacion in itertools.product(*variables.values()):
                 try:
@@ -950,7 +1027,7 @@ def variante(item: Item, desplazamiento: int = 1, instruccion: str | None = None
             if encontrados >= desplazamiento:
                 return otro
         return None
-    literales = [l for l in _literales(item.katex) if l[2] >= 1]
+    literales = _literales_utiles(item)
     if not literales:
         return _instancia_numerica(item, desplazamiento, instruccion)
     nombres = [f"h{k}" for k in range(len(literales))]
@@ -1044,6 +1121,8 @@ def cadena(piezas: list[tuple[str, str | None]], instruccion: str | None = None)
         item = analizar(piezas[0][0], instruccion)
     except NoAlgebraico:
         return None
+    if item.tipo == "vieta":
+        return _cadena_vieta(item, piezas[1:])
     if item.tipo == "sistema":
         # Los pasos del libro sueltan el sistema («19x = 38», «x = 2») y no se
         # pueden comprobar uno a uno: el sistema escribe la reducción completa.
@@ -1114,6 +1193,36 @@ def cadena(piezas: list[tuple[str, str | None]], instruccion: str | None = None)
             if not verificar_cadena(p).ok:
                 return None
     return Cadena(item, pasos, motivos)
+
+
+def _limpiar_paso_vieta(t: str) -> str:
+    t = VI.normalizar(t)
+    t = t.replace("\\left", "").replace("\\right", "").replace("[", "(").replace("]", ")")
+    t = re.sub(r"\\[,;:! ]", " ", t)
+    return re.sub(r"\s+", " ", separar_letras(t)).strip()
+
+
+def _cadena_vieta(item: Item, piezas_libro: list[tuple[str, str | None]]) -> Cadena | None:
+    """Los pasos del libro si TODOS se comprueban y llegan a la respuesta; si no,
+    los escribe el sistema (suma = −b/a, producto = c/a)."""
+    v = item.expr
+    pasos = [(_limpiar_paso_vieta(t), e) for t, e in piezas_libro if (t or "").strip()]
+    if pasos:
+        try:
+            for formula, _ in pasos:
+                VV.comprobar_paso(v, formula, _LIM)
+            bien = VV.concluye(v, pasos[-1][0], _LIM) and verificar_cadena(
+                " \\implies ".join([item.katex] + [f for f, _ in pasos])).ok
+        except ErrorVerificacion:
+            bien = False
+        if bien:
+            return Cadena(item, [(f, VI.explicacion(e)) for f, e in pasos], [])
+    generados = VI.escribir(v)
+    if not generados:
+        return None
+    motivo = ("Pasos escritos por el sistema con las fórmulas de la suma y el producto de raíces"
+              + (" (los del libro no se pudieron comprobar uno a uno)" if pasos else "") + ": revisa los pasos.")
+    return Cadena(item, generados, [motivo])
 
 
 def _paso_final(item: Item, anterior: str) -> str | None:
@@ -1376,6 +1485,8 @@ def pasos_generados(item: Item) -> list[tuple[str, str]]:
     ecuación o inecuación de primer grado, o reducir una expresión."""
     if item.tipo == "sistema":
         return SI.pasos(item.katex, item.metodo)
+    if item.tipo == "vieta":
+        return VI.escribir(item.expr)
     if item.tipo == "expresion":
         return [(f"{item.katex} = {item.respuesta}", "Quitamos paréntesis y juntamos los términos semejantes.")]
     rel = item.expr

@@ -32,6 +32,7 @@ from verificador.latex import (
 )
 from verificador.normalizar import analizar_respuesta
 from verificador.sistemas import analizar_par, es_sistema
+from verificador.vieta import analizar_respuesta_vieta, es_vieta
 from verificador.verificar import Resultado, verificar_ejercicio, verificar_lote
 
 from .catalogo import CatalogoCNEB, clave_diagnostico
@@ -585,7 +586,10 @@ class _Validador:
                         ))
                     else:
                         self._cadena(formula, ruta_formula)
-                    contexto = self._ultimo_enunciado(formula)
+                    # Raíces de una cuadrática: cada paso se lee con la ecuación del
+                    # enunciado (un paso como «x₁ + x₂ = 3/2» no la repite).
+                    if contexto is None or not es_vieta(contexto):
+                        contexto = self._ultimo_enunciado(formula)
             ahora = proc.get("ahora_tu")
             if isinstance(ahora, dict):
                 ruta_ahora = ruta_clave(ruta, "ahora_tu")
@@ -738,6 +742,8 @@ class _Validador:
         try:
             if es_sistema(enunciado):
                 analizar_par(respuesta, self.p.limites)  # sistema 2×2: par (x; y)
+            elif es_vieta(enunciado):
+                analizar_respuesta_vieta(respuesta, self.p.limites)  # número, o «a = 4»
             else:
                 analizar_respuesta(respuesta, "x", self.p.limites)
         except ErrorVerificacion as error:

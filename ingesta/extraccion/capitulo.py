@@ -411,6 +411,10 @@ def _largo_procedimiento(pasos: object) -> int:
 
 def _locucion_plantilla(item: object) -> str:
     que = {"reducir": "Reduce la expresión", "factorizar": "Factoriza la expresión"}.get(item.accion)
+    if item.tipo == "vieta":
+        pregunta = AL.VI.que_pregunta(item.expr)
+        return (f"En la ecuación de la pizarra, con los números que te tocaron, calcula "
+                f"{pregunta if pregunta != 'el valor pedido' else 'lo que se pide con sus raíces'}.")
     if que is None:
         que = "Resuelve la inecuación" if item.tipo == "inecuacion" else "Resuelve la ecuación"
     previo = f"{item.contexto} " if item.contexto else ""
@@ -795,6 +799,20 @@ class _Ensamblador:
         metodos: list[dict] = []
         vistos: set[str] = set()
         for regla, ejemplos in candidatos:
+            if regla.katex and AL.VV.tiene_raices(regla.katex):
+                # «x₁ + x₂ = −b/a»: la regla general se comprueba con letras y el
+                # ejemplo es uno del capítulo que pregunta lo mismo.
+                metodo = self.metodo_vieta(regla, bloques)
+                if metodo is not None and metodo["titulo"].lower() not in vistos:
+                    vistos.add(metodo["titulo"].lower())
+                    metodo["orden"] = len(metodos) + 1
+                    metodos.append(metodo)
+                elif metodo is None:
+                    self.descartar(regla.pagina, "regla", "no se encontró un ejemplo del capítulo que use esta regla",
+                                   regla.katex)
+                if len(metodos) >= MAX_METODOS:
+                    break
+                continue
             igualdades: list[tuple[str, str, str | None]] = []
             if regla.katex:
                 # La regla trae su propio ejemplo con letras («3x² + 5x² = 8x²»).
@@ -914,6 +932,60 @@ class _Ensamblador:
         if not metodos:
             metodos.extend(self.metodos_de_definiciones(bloques))
         return metodos
+
+    def metodo_vieta(self, regla: _Bloque, bloques: list[_Bloque]) -> dict | None:
+        """Suma o producto de raíces: la regla del libro sobre la forma general
+        (comprobada con letras) y un ejemplo del capítulo con la misma pregunta."""
+        partes = AL.dividir_igualdades(AL.VI.normalizar(regla.katex or ""))
+        if len(partes) != 2:
+            return None
+        lado = re.sub(r"\s+", "", partes[0])
+        forma = {"x_1+x_2": AL.VI.SUMA, "x_1\\cdotx_2": AL.VI.PRODUCTO, "x_1x_2": AL.VI.PRODUCTO}.get(lado)
+        if forma is None:
+            return None
+        regla_general = f"a x^2 + b x + c = 0;\\ {forma} \\implies {forma} = {AL.separar_letras(partes[1].strip())}"
+        if not AL.verificar_cadena(regla_general).ok:
+            return None
+        ejemplos: list[object] = []
+        for b in sorted(bloques, key=lambda b: b.tipo != "ejemplo_resuelto"):
+            katex = b.katex or _candidata_katex(b)  # la lectura del modelo deja la fórmula en el texto
+            if b.tipo not in ("ejemplo_resuelto", "ejercicio") or not katex:
+                continue
+            try:
+                item = AL.analizar(katex, b.texto)
+            except AL.NoAlgebraico:
+                continue
+            if item.tipo == "vieta" and not item.expr.es_condicion and re.sub(r"\s+", "", AL.VI.lado(item.expr)) == \
+                    re.sub(r"\s+", "", forma):
+                ejemplos.append(item)
+                break
+        if not ejemplos:
+            return None
+        otro = AL.variante(ejemplos[0], 1)
+        ejemplo = otro or ejemplos[0]
+        formula_ejemplo = f"{ejemplo.katex} \\implies {forma} = {ejemplo.respuesta}"
+        if not AL.verificar_cadena(formula_ejemplo).ok:
+            return None
+        titulo = AL.titulo(ejemplo)
+        voz = sanear_voz(_RE_VINETA.sub("", (regla.texto or "").strip()))
+        frases = [como_oracion(o) for o in _oraciones_completas(voz)][:2] if voz else []
+        frases.append("Se cumple en toda ecuación cuadrática a x al cuadrado más b x más c igual a cero, con a "
+                      "distinto de cero.")
+        que = "la suma de sus raíces" if forma == AL.VI.SUMA else "el producto de sus raíces"
+        ecuacion = AL.voz_katex(ejemplo.katex.split(";")[0])
+        return {
+            "orden": 0,
+            "titulo": titulo[:200],
+            "explicacion_avatar": " ".join(frases),
+            "formula_katex": regla_general,
+            "ejemplo_katex": formula_ejemplo,
+            "locucion_avatar": f"Por ejemplo, en la ecuación {ecuacion}, {que} es {AL.voz_katex(ejemplo.respuesta)}.",
+            "grafico_svg": None,
+            "revision_humana": {"pendiente": True, "motivos": [
+                "La fórmula de la pizarra es la regla del libro, comprobada con letras; el ejemplo es "
+                + ("una variante de un ejercicio del libro" if otro is not None else "un ejemplo del libro")
+                + ", con la respuesta comprobada."]},
+        }
 
     def metodos_de_definiciones(self, bloques: list[_Bloque]) -> list[dict]:
         """Capítulo de teoría (p. ej. «Expresiones algebraicas»): el método se
@@ -1066,6 +1138,14 @@ class _Ensamblador:
         """Ejemplo resuelto con letras: los pasos del libro (el cliente autoriza
         copiar procedimientos), comprobados con SymPy."""
         piezas: list[tuple[str, str | None]] = []
+        if b.katex and AL.VI.armar(b.katex, b.texto, AL.preparar) is not None:
+            # Raíces de una cuadrática: la pregunta está en el texto; los pasos del
+            # libro se usan si todos se comprueban (si no, los escribe el sistema).
+            pasos_libro = [(p.get("katex") or "", p.get("explicacion")) for p in b.pasos if isinstance(p, dict)]
+            try:
+                return AL.cadena([(b.katex, None)] + pasos_libro, b.texto)
+            except AL.NoAlgebraico:
+                return None
         if b.katex and AL.SI.es_sistema(AL.SI.normalizar(b.katex.strip())):
             try:
                 return AL.cadena([(b.katex, None)], b.texto)  # los pasos los escribe el sistema
@@ -1125,10 +1205,11 @@ class _Ensamblador:
             expl = sanear_voz(explicacion) if explicacion else None
             final = k == len(cad.pasos)
             if final:
-                cierre = (f"El resultado es {AL.voz_katex(item.respuesta)}." if item.tipo == "expresion" else
+                cierre = (f"El resultado es {AL.voz_katex(item.respuesta)}." if item.tipo in ("expresion", "vieta") else
                           f"La solución es {AL.voz(item.valor)}.")
             else:
-                cierre = f"Nos queda {AL.voz_katex(AL.dividir_igualdades(formula)[-1] if item.tipo == 'expresion' else formula)}."
+                dicho = AL.voz_katex(AL.dividir_igualdades(formula)[-1] if item.tipo == 'expresion' else formula)
+                cierre = f"Nos queda {dicho.rstrip(', ')}."
             locucion = f"{como_oracion(expl)} {cierre}" if expl else cierre
             titulo_paso = (tipo_oracion(expl.rstrip(".")) if expl and len(expl) <= 90 else
                            "Resultado" if final else f"Paso {k}")
@@ -1146,7 +1227,9 @@ class _Ensamblador:
         titulos[titulo] = titulos.get(titulo, 0) + 1
         if titulos[titulo] > 1:
             titulo = f"{titulo} ({titulos[titulo]})"
-        que = {"reducir": "reducir esta expresión", "factorizar": "factorizar esta expresión"}.get(
+        que = {"reducir": "reducir esta expresión", "factorizar": "factorizar esta expresión",
+               "calcular": (f"hallar {item.expr.parametro}" if item.tipo == "vieta" and item.expr.es_condicion else
+                            "calcular lo que se pide con las raíces")}.get(
             item.accion, "resolver esta inecuación" if item.tipo == "inecuacion" else
             "resolver este sistema" if item.tipo == "sistema" else "resolver esta ecuación")
         previo = f"{item.contexto} " if item.contexto else ""

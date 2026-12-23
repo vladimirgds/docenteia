@@ -47,6 +47,7 @@ from .latex import (
     validar_locucion,
 )
 from .sistemas import Sistema, analizar_par, analizar_sistema, cumple, es_sistema, formatear_par
+from . import vieta
 from .normalizar import (
     Relacion,
     analizar_enunciado,
@@ -116,6 +117,8 @@ def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Se
 
 
 def _comprobar(enunciado: object, respuesta: object, variable: str, lim: Limites) -> tuple[bool, str]:
+    if vieta.es_vieta(enunciado):  # suma, producto… de las raíces, o el parámetro
+        return vieta.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
     if es_sistema(enunciado):  # sistema 2×2: la respuesta es el par (x; y)
         sistema = analizar_sistema(enunciado, lim)  # type: ignore[arg-type]
         par = analizar_par(respuesta, lim)
@@ -425,6 +428,9 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     except ErrorVerificacion as error:
         return _fallo_por(error)
 
+    if enunciados and vieta.es_vieta(enunciados[0].texto):
+        return _cadena_vieta([e.texto for e in enunciados], lim)
+
     informe: list[dict[str, Any]] = []
     pasos: list[_Paso | None] = []
     for indice, enunciado in enumerate(enunciados, start=1):
@@ -473,6 +479,36 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
             detalle,
             fallido["codigo"],
         )
+    return Resultado(True, "", normalizada, 1, 1, detalle)
+
+
+def _cadena_vieta(textos: list[str], lim: Limites) -> Resultado:
+    """Procedimiento sobre las raíces: el enunciado 1 es la ecuación y la pregunta;
+    cada paso es una igualdad cuyos miembros valen lo mismo con esa ecuación."""
+    try:
+        contexto = vieta.analizar_vieta(textos[0], lim)
+    except ErrorVerificacion as error:
+        resultado = _fallo_por(error)
+        resultado.detalle.update({"enunciados": [{"indice": 1, "ok": False, **error_a_dict(error)}],
+                                  "enunciado_fallido": 1})
+        return resultado
+    informe: list[dict[str, Any]] = [{"indice": 1, "ok": True}]
+    for indice, texto in enumerate(textos[1:], start=2):
+        try:
+            vieta.comprobar_paso(contexto, texto, lim)
+            informe.append({"indice": indice, "ok": True})
+        except ErrorVerificacion as error:
+            informe.append({"indice": indice, "ok": False, **error_a_dict(error)})
+        except Exception as error:
+            print(f"[verificador] error interno: {type(error).__name__}", file=sys.stderr)
+            informe.append({"indice": indice, "ok": False, "codigo": "error_interno", "motivo": "error interno"})
+    fallido = next((e for e in informe if not e["ok"]), None)
+    detalle: dict[str, Any] = {"enunciados": informe}
+    if fallido is not None:
+        detalle["enunciado_fallido"] = fallido["indice"]
+        return Resultado(False, f"enunciado {fallido['indice']} de {len(informe)}: {fallido['motivo']}",
+                         None, 0, 1, detalle, fallido["codigo"])
+    normalizada = vieta.formatear(contexto) if len(textos) == 1 or vieta.concluye(contexto, textos[-1], lim) else None
     return Resultado(True, "", normalizada, 1, 1, detalle)
 
 
