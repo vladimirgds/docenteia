@@ -338,6 +338,10 @@ def _validar_enunciado(texto: str, x: sp.Symbol, lim: Limites) -> _Paso:
     # Con parámetros (p. ej. la regla `x - a = b`): sólo igualdades, despejadas para x.
     if prop.op != "=":
         raise ErrorNoSoportado("las desigualdades con parámetros no se verifican")
+    # Identidad con x y otras letras (regla general, p. ej. la de Stevin
+    # `(x+a)(x+b) = x^2 + (a+b)x + ab`): se cumple siempre, como las de arriba.
+    if expresiones_iguales(izquierda, derecha):
+        return _Paso(False, op=prop.op)
     soluciones = sp.solveset(diferencia, x)
     if not isinstance(soluciones, sp.FiniteSet) or not soluciones:
         raise ErrorNoSoportado("no se puede despejar la incógnita de forma exacta")

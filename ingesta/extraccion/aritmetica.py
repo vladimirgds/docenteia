@@ -603,16 +603,19 @@ def es_entero_positivo(n: Numero) -> bool:
     return n.hueco is None and n.valor.denominator == 1 and n.valor > 0 and "." not in n.texto and "," not in n.texto
 
 
-def variar(nodo: Nodo, desplazamiento: int) -> Nodo | None:
+def variar(nodo: Nodo, desplazamiento: int, enteros: bool = True) -> Nodo | None:
     """Copia con otros números (para «Ahora tú»): desplaza los enteros que no
     están en una división (así ésta sigue exacta) y conserva los positivos.
-    Si no puede dar un resultado entero, `None`."""
+    Si no puede dar un resultado entero, `None` (con `enteros=False` se
+    admite una fracción exacta: banco de ejercicios generados)."""
     import copy
 
     nuevo = copy.deepcopy(nodo)
     bases = _bases_de_potencia(nuevo)
     en_division = {id(n) for d in _divisiones(nuevo) for n in numeros(d)} - set(bases)
-    variables = [n for n in numeros(nuevo) if id(n) not in en_division]
+    # Las fracciones unitarias siguen siéndolo: «(1/6)^{-2}» → «(1/7)^{-2}».
+    unos = {id(d.izq) for d in _divisiones(nuevo) if isinstance(d.izq, Numero) and d.izq.valor == 1}
+    variables = [n for n in numeros(nuevo) if id(n) not in en_division and id(n) not in unos]
     if not variables or not all(es_entero_positivo(n) for n in variables):
         return None
     # Las bases de potencia iguales siguen iguales («2^3 · 2^2» → «3^3 · 3^2»):
@@ -635,10 +638,11 @@ def variar(nodo: Nodo, desplazamiento: int) -> Nodo | None:
         n.valor, n.texto = v, str(v)
     try:
         resultado = valor(nuevo)
-        _divisiones_exactas(nuevo)
+        if enteros:
+            _divisiones_exactas(nuevo)
     except ExpresionNoAritmetica:
         return None
-    if resultado.denominator != 1 or a_katex(nuevo) == a_katex(nodo):
+    if (enteros and resultado.denominator != 1) or a_katex(nuevo) == a_katex(nodo):
         return None
     return nuevo
 
@@ -704,12 +708,17 @@ class Plantilla:
     formula: str = ""  # respuesta en notación plana (`a_plano`)
 
 
-def plantilla(nodo: Nodo, nombres: tuple[str, ...] = ("a", "b", "c"), max_valores: int = 5) -> Plantilla | None:
+def plantilla(nodo: Nodo, nombres: tuple[str, ...] = ("a", "b", "c"), max_valores: int = 5,
+              sin_original: bool = False) -> Plantilla | None:
     """Convierte hasta 3 enteros positivos en huecos `{a}`, `{b}`, `{c}`.
 
     Los valores de cada variable rodean al original (sin cero, sin negativos)
     y se exige que TODAS las combinaciones den divisiones exactas: así la
     respuesta es siempre un entero y el validador la verifica con SymPy.
+
+    Con `sin_original`, ningún hueco toma el valor del libro: el ejercicio
+    del libro sólo sirve de molde y ninguna combinación lo reproduce
+    (anti-plagio, decisión del cliente 2026-12-21).
     """
     import copy
     import itertools
@@ -735,7 +744,10 @@ def plantilla(nodo: Nodo, nombres: tuple[str, ...] = ("a", "b", "c"), max_valore
     for nombre, grupo in zip(nombres, grupos):
         base = int(grupo[0].valor)
         minimo = 2 if id(grupo[0]) in bases else 1
-        valores = sorted({v for v in range(base - 2, base + 3) if v >= minimo})[:max_valores]
+        valores = sorted({v for v in range(base - 2, base + 3) if v >= minimo
+                          and not (sin_original and v == base)})[:max_valores]
+        if sin_original and len(valores) < 2:
+            valores = sorted(set(valores) | {base + 3, base + 4})[:max_valores]
         variables[nombre] = valores
         for n in grupo:
             n.hueco = nombre

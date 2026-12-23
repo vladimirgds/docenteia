@@ -635,10 +635,11 @@ def _solucion(ec: Ecuacion) -> Fraction | None:
         return None
 
 
-def plantilla(ec: Ecuacion, por_hueco: int = 3) -> Plantilla | None:
+def plantilla(ec: Ecuacion, por_hueco: int = 3, sin_original: bool = False) -> Plantilla | None:
     """Hasta 3 huecos {a}, {b}, {c}: la base común (si es una sola) y los
     números de los exponentes. La respuesta es lineal en los huecos de los
-    exponentes y no depende de la base; se comprueban TODAS las combinaciones."""
+    exponentes y no depende de la base; se comprueban TODAS las combinaciones.
+    Con `sin_original`, ningún hueco toma el valor del libro (anti-plagio)."""
     huecos: list[_Hueco] = []
     base = _base_unica(ec)
     if base is not None:
@@ -669,7 +670,11 @@ def plantilla(ec: Ecuacion, por_hueco: int = 3) -> Plantilla | None:
     listas: list[list[int]] = []
     for h in elegidos:
         if h.tipo == "base":
-            listas.append(sorted({2, 3, 5, h.original})[:por_hueco + 1])
+            bases = {2, 3, 5, 7} - {h.original} if sin_original else {2, 3, 5, h.original}
+            listas.append(sorted(bases)[:por_hueco + 1])
+        elif sin_original:
+            listas.append([v for v in range(max(1, h.original - 1), h.original + por_hueco + 1)
+                           if v != h.original][:por_hueco])
         else:
             listas.append([v for v in range(max(1, h.original - 1), h.original + por_hueco)][:por_hueco])
     import itertools
