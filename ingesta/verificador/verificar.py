@@ -47,7 +47,7 @@ from .latex import (
     validar_locucion,
 )
 from .sistemas import Sistema, analizar_par, analizar_sistema, cumple, es_sistema, formatear_par
-from . import vieta
+from . import condicionado, vieta
 from .normalizar import (
     Relacion,
     analizar_enunciado,
@@ -119,6 +119,8 @@ def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Se
 def _comprobar(enunciado: object, respuesta: object, variable: str, lim: Limites) -> tuple[bool, str]:
     if vieta.es_vieta(enunciado):  # suma, producto… de las raíces, o el parámetro
         return vieta.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
+    if condicionado.es_condicionado(enunciado):  # «a + b = 3; ab = 2; M = a² + b²»
+        return condicionado.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
     if es_sistema(enunciado):  # sistema 2×2: la respuesta es el par (x; y)
         sistema = analizar_sistema(enunciado, lim)  # type: ignore[arg-type]
         par = analizar_par(respuesta, lim)
@@ -430,6 +432,8 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
 
     if enunciados and vieta.es_vieta(enunciados[0].texto):
         return _cadena_vieta([e.texto for e in enunciados], lim)
+    if enunciados and condicionado.es_condicionado(enunciados[0].texto):
+        return _cadena_vieta([e.texto for e in enunciados], lim, condicionado)
 
     informe: list[dict[str, Any]] = []
     pasos: list[_Paso | None] = []
@@ -482,11 +486,13 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     return Resultado(True, "", normalizada, 1, 1, detalle)
 
 
-def _cadena_vieta(textos: list[str], lim: Limites) -> Resultado:
-    """Procedimiento sobre las raíces: el enunciado 1 es la ecuación y la pregunta;
-    cada paso es una igualdad cuyos miembros valen lo mismo con esa ecuación."""
+def _cadena_vieta(textos: list[str], lim: Limites, modulo: Any = vieta) -> Resultado:
+    """Procedimiento con contexto: el enunciado 1 es la ecuación (o las condiciones)
+    y lo que se pregunta; cada paso es una igualdad cuyos miembros valen lo mismo
+    con ese enunciado. `modulo`: `vieta` (raíces) o `condicionado` (valor numérico)."""
     try:
-        contexto = vieta.analizar_vieta(textos[0], lim)
+        contexto = (modulo.analizar_vieta(textos[0], lim) if modulo is vieta else
+                    modulo.analizar_condicionado(textos[0], lim))
     except ErrorVerificacion as error:
         resultado = _fallo_por(error)
         resultado.detalle.update({"enunciados": [{"indice": 1, "ok": False, **error_a_dict(error)}],
@@ -495,7 +501,7 @@ def _cadena_vieta(textos: list[str], lim: Limites) -> Resultado:
     informe: list[dict[str, Any]] = [{"indice": 1, "ok": True}]
     for indice, texto in enumerate(textos[1:], start=2):
         try:
-            vieta.comprobar_paso(contexto, texto, lim)
+            modulo.comprobar_paso(contexto, texto, lim)
             informe.append({"indice": indice, "ok": True})
         except ErrorVerificacion as error:
             informe.append({"indice": indice, "ok": False, **error_a_dict(error)})
@@ -508,7 +514,8 @@ def _cadena_vieta(textos: list[str], lim: Limites) -> Resultado:
         detalle["enunciado_fallido"] = fallido["indice"]
         return Resultado(False, f"enunciado {fallido['indice']} de {len(informe)}: {fallido['motivo']}",
                          None, 0, 1, detalle, fallido["codigo"])
-    normalizada = vieta.formatear(contexto) if len(textos) == 1 or vieta.concluye(contexto, textos[-1], lim) else None
+    normalizada = (modulo.formatear(contexto) if len(textos) == 1 or modulo.concluye(contexto, textos[-1], lim)
+                   else None)
     return Resultado(True, "", normalizada, 1, 1, detalle)
 
 

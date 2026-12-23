@@ -587,6 +587,14 @@ def validar_latex(texto: str, limites: Limites | None = None) -> InformeLatex:
                     if pieza.strip():
                         latex_a_plano(pieza, lim)
             return InformeLatex(True, texto.strip())
+        from .condicionado import es_condicionado, piezas
+
+        if es_condicionado(texto):  # condiciones y lo que se pide: pieza por pieza
+            comprobar_sin_huecos(texto)
+            normalizar_latex(texto, lim)
+            for pieza in piezas(texto):
+                latex_a_plano(re.sub(r"^\(|\)$", "", pieza.strip()), lim)
+            return InformeLatex(True, texto.strip())
         if es_sistema(texto):  # sistema 2×2: se valida fila por fila
             comprobar_sin_huecos(texto)
             for fila in filas(texto):

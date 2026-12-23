@@ -461,6 +461,8 @@ def _otra_igualdad_algebraica(formula: str) -> tuple[str, str, None] | None:
         return None
     if v.tipo == "sistema":
         return AL.implicacion_sistema(v)
+    if v.tipo == "condicionado":
+        return AL.igualdad(v.katex)
     katex = (f"{v.katex} \\implies x = {v.respuesta}" if v.tipo == "ecuacion" and "\\implies" in formula
              else f"{v.katex} = {v.respuesta}" if v.tipo == "expresion" else None)
     if katex is None or not AL.verificar_cadena(katex).ok:

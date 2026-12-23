@@ -32,6 +32,7 @@ from verificador.latex import (
 )
 from verificador.normalizar import analizar_respuesta
 from verificador.sistemas import analizar_par, es_sistema
+from verificador.condicionado import analizar_respuesta_condicionada, es_condicionado
 from verificador.vieta import analizar_respuesta_vieta, es_vieta
 from verificador.verificar import Resultado, verificar_ejercicio, verificar_lote
 
@@ -588,7 +589,7 @@ class _Validador:
                         self._cadena(formula, ruta_formula)
                     # Raíces de una cuadrática: cada paso se lee con la ecuación del
                     # enunciado (un paso como «x₁ + x₂ = 3/2» no la repite).
-                    if contexto is None or not es_vieta(contexto):
+                    if contexto is None or not (es_vieta(contexto) or es_condicionado(contexto)):
                         contexto = self._ultimo_enunciado(formula)
             ahora = proc.get("ahora_tu")
             if isinstance(ahora, dict):
@@ -744,6 +745,8 @@ class _Validador:
                 analizar_par(respuesta, self.p.limites)  # sistema 2×2: par (x; y)
             elif es_vieta(enunciado):
                 analizar_respuesta_vieta(respuesta, self.p.limites)  # número, o «a = 4»
+            elif es_condicionado(enunciado):
+                analizar_respuesta_condicionada(respuesta, self.p.limites)  # número, o «M = 5»
             else:
                 analizar_respuesta(respuesta, "x", self.p.limites)
         except ErrorVerificacion as error:
