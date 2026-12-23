@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { Presentation } from "lucide-react";
+
 import { auth } from "@/auth";
+import { EncabezadoSeccion, EstadoVacio } from "@/components/estudiante/encabezado-seccion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,25 +43,23 @@ export default async function PaginaExplicaciones({ searchParams }: { searchPara
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-3xl font-bold tracking-tight">{tema ? `Explicaciones: ${tema.titulo}` : "Explicaciones en la pizarra"}</h1>
-        <p className="text-muted-foreground">
-          Un profesor virtual te explica cada ejemplo paso a paso. Toca un término para oír qué significa y pide una pista cuando
-          la necesites.
-        </p>
+      <EncabezadoSeccion
+        icono={<Presentation aria-hidden="true" />}
+        titulo={tema ? `Explicaciones: ${tema.titulo}` : "Explicaciones en la pizarra"}
+        descripcion="Un profesor virtual te explica cada ejemplo paso a paso. Toca un término para oír qué significa y pide una pista cuando la necesites."
+      >
         {tema && (
-          <Button asChild variant="ghost" size="sm" className="px-0">
+          <Button asChild variant="ghost" size="sm" className="px-0 font-semibold text-[#1f8a39]">
             <Link href="/estudiante/pizarra">Ver todas las explicaciones</Link>
           </Button>
         )}
-      </div>
+      </EncabezadoSeccion>
       {lista.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Todavía no hay explicaciones</CardTitle>
-            <CardDescription>Cuando tu profesor publique una, aparecerá aquí.</CardDescription>
-          </CardHeader>
-        </Card>
+        <EstadoVacio
+          titulo="Todavía no hay explicaciones"
+          mensaje="Cuando tu profesor publique una, aparecerá aquí. Mientras tanto, puedes practicar una ecuación paso a paso."
+          accion={{ href: "/estudiante/practica-guiada", texto: "Practicar paso a paso" }}
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {lista.map((p) => (

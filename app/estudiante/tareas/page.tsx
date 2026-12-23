@@ -2,7 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 
+import { ClipboardList } from "lucide-react";
+
 import { auth } from "@/auth";
+import { EncabezadoSeccion, EstadoVacio } from "@/components/estudiante/encabezado-seccion";
 import { prisma } from "@/lib/prisma";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,18 +65,18 @@ export default async function PaginaMisTareas() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Mis tareas</h1>
-        <p className="text-muted-foreground">
-          Lo que tus profesores te asignaron, con su plazo y cuántos ejercicios tiene cada una.
-        </p>
-      </div>
+      <EncabezadoSeccion
+        icono={<ClipboardList aria-hidden="true" />}
+        titulo="Mis tareas"
+        descripcion="Lo que tus profesores te asignaron, con su plazo y cuántos ejercicios tiene cada una."
+      />
 
       {tareas.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Todavía no tienes ninguna tarea asignada. Cuando tu profesor te programe una, aparecerá
-          aquí.
-        </p>
+        <EstadoVacio
+          titulo="Todavía no tienes ninguna tarea asignada."
+          mensaje="Cuando tu profesor te programe una, aparecerá aquí."
+          accion={aulaIds.length === 0 ? { href: "/estudiante/unirse", texto: "Unirme a mi clase" } : undefined}
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {tareas.map((t) => {
