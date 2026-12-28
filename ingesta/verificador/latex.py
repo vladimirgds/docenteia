@@ -576,6 +576,13 @@ def validar_latex(texto: str, limites: Limites | None = None) -> InformeLatex:
             raise ErrorLatexMalFormado("fórmula vacía")
         from .sistemas import es_sistema, filas
 
+        from .intervalo import es_intervalo, validar_piezas
+
+        if es_intervalo(texto):  # intervalos, ∈, ∪, ∩, \max: pieza por pieza
+            comprobar_sin_huecos(texto)
+            for enunciado in dividir_implicaciones(texto, lim):
+                validar_piezas(enunciado.texto, lambda t: latex_a_plano(t, lim))
+            return InformeLatex(True, texto.strip())
         from .vieta import con_letras, tiene_raices
 
         if tiene_raices(texto):  # x₁, x₂: se validan como letras sueltas

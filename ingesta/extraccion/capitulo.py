@@ -801,6 +801,19 @@ class _Ensamblador:
         metodos: list[dict] = []
         vistos: set[str] = set()
         for regla, ejemplos in candidatos:
+            if regla.katex and AL.IN.regla_de_definicion(regla.katex) is not None:
+                # «⟨a; b⟩ = {x ∈ ℝ / a < x < b}»: la regla con letras (comprobada con
+                # varios números) y un ejemplo propio con el mismo tipo de extremos.
+                metodo = self.metodo_intervalo(regla, bloques)
+                if metodo is not None and metodo["titulo"].lower() not in vistos:
+                    vistos.add(metodo["titulo"].lower())
+                    metodo["orden"] = len(metodos) + 1
+                    metodos.append(metodo)
+                elif metodo is None:
+                    self.descartar(regla.pagina, "regla", "no se pudo comprobar la definición del intervalo", regla.katex)
+                if len(metodos) >= MAX_METODOS:
+                    break
+                continue
             if regla.katex and AL.VV.tiene_raices(regla.katex):
                 # «x₁ + x₂ = −b/a»: la regla general se comprueba con letras y el
                 # ejemplo es uno del capítulo que pregunta lo mismo.
@@ -934,6 +947,66 @@ class _Ensamblador:
         if not metodos:
             metodos.extend(self.metodos_de_definiciones(bloques))
         return metodos
+
+    def metodo_intervalo(self, regla: _Bloque, bloques: list[_Bloque]) -> dict | None:
+        """Definición de un tipo de intervalo: la regla «condición ⟹ x ∈ I» con
+        letras y un ejemplo propio (variante de un ejercicio del capítulo del mismo
+        tipo, o, si no hay, uno con números del sistema)."""
+        regla_formula = AL.IN.regla_de_definicion(regla.katex)
+        if regla_formula is None or not AL.verificar_cadena(regla_formula).ok:
+            return None
+        forma = AL.IN.forma_de_regla(regla_formula)
+        ejemplo = None
+        for b in bloques:
+            katex = b.katex or _candidata_katex(b)
+            if b.tipo not in ("ejemplo_resuelto", "ejercicio") or not katex:
+                continue
+            try:
+                item = AL.analizar(katex, b.texto)
+            except AL.NoAlgebraico:
+                continue
+            if item.tipo == "intervalo" and AL.IN.clase(item.expr) == "desigualdad" and \
+                    AL.IN.forma_de_conjunto(item.valor) == forma:
+                ejemplo = AL.variante(item, 2) or AL.variante(item, 1) or None  # distinto del banco
+                if ejemplo is not None:
+                    break
+        propio = ejemplo is None
+        if propio:
+            texto_ejemplo = AL.IN.ejemplo_de_forma(forma)
+            if texto_ejemplo is None:
+                return None
+            try:
+                ejemplo = AL.IN.item_desigualdad(texto_ejemplo)
+            except AL.ErrorVerificacion:
+                return None
+        formula_ejemplo = f"{ejemplo.katex} \\implies x \\in {ejemplo.respuesta}"
+        if not AL.verificar_cadena(formula_ejemplo).ok:
+            return None
+        texto = sanear_voz(_RE_VINETA.sub("", (regla.texto or "").strip()))
+        titulo = re.split(r"[:.;]", texto)[0].strip() or "Intervalo"
+        titulo = re.sub(r",?\s*si\s+x\b.*$", "", titulo).strip() or "Intervalo"
+        # «desde a, incluyendo a»: la «a» final se lee como preposición → «desde a (incluido)».
+        titulo = re.sub(r",\s*incluyendo\s+([a-z])$", " (incluido)", titulo)
+        titulo = re.sub(r",\s*sin\s+incluir\s+([a-z])$", " (sin incluir)", titulo)
+        frases = [como_oracion(o) for o in _oraciones_completas(texto)][:2] if texto else []
+        frases = frases or [f"{tipo_oracion(titulo)}."]
+        frases.append("Con menor que, el extremo queda abierto y no se incluye; con menor o igual, queda cerrado y "
+                      "sí se incluye." if not (forma[0] or forma[1]) else
+                      "El infinito no es un número: por ese lado el intervalo siempre queda abierto.")
+        return {
+            "orden": 0,
+            "titulo": tipo_oracion(titulo)[:200],
+            "explicacion_avatar": " ".join(frases[:3]),
+            "formula_katex": regla_formula,
+            "ejemplo_katex": formula_ejemplo,
+            "locucion_avatar": f"Por ejemplo, si {AL.voz_katex(ejemplo.katex)}, equis pertenece a "
+                               f"{AL.IN.voz_conjunto(ejemplo.valor, AL.voz_katex)}.".replace(" a el ", " al "),
+            "grafico_svg": None,
+            "revision_humana": {"pendiente": True, "motivos": [
+                "La fórmula de la pizarra es la definición del libro escrita como regla, comprobada con varios "
+                "números; el ejemplo es " + ("del sistema" if propio else "una variante de un ejercicio del libro")
+                + ", con la respuesta comprobada."]},
+        }
 
     def metodo_vieta(self, regla: _Bloque, bloques: list[_Bloque]) -> dict | None:
         """Suma o producto de raíces: la regla del libro sobre la forma general
@@ -1136,10 +1209,34 @@ class _Ensamblador:
             return b.texto
         return "Factoriza" if self.factorizacion else b.texto
 
+    def con_conjuntos_previos(self, katex: str | None, texto: str | None) -> str | None:
+        """Intervalos: «Del problema anterior, halla (A ∪ B) − (A ∩ B)» usa los
+        conjuntos A y B del ejemplo anterior (se copian al enunciado)."""
+        if not katex or not AL.IN.es_tema(katex, texto):
+            return katex
+        definiciones = [p for p in AL.IN.canonico(katex).split(";\\ ") if re.match(r"^\s*[A-Z]\s*=", p)]
+        if definiciones:
+            self._conjuntos_previos = definiciones
+            return katex
+        usados = set(re.findall(r"(?<![A-Za-z\\])[A-Z](?![A-Za-z])", re.sub(r"\\[A-Za-z]+(\{[^}]*\})?", " ", katex)))
+        previos = getattr(self, "_conjuntos_previos", [])
+        nombres = {p.split("=")[0].strip() for p in previos}
+        if usados and usados <= nombres and re.search(r"\banterior\b", texto or "", re.I):
+            return ";\\ ".join(previos + [katex])
+        return katex
+
     def cadena_algebra(self, b: _Bloque) -> object | None:
         """Ejemplo resuelto con letras: los pasos del libro (el cliente autoriza
         copiar procedimientos), comprobados con SymPy."""
         piezas: list[tuple[str, str | None]] = []
+        katex_intervalo = self.con_conjuntos_previos(b.katex, b.texto)
+        if katex_intervalo and AL.IN.armar(katex_intervalo, b.texto) is not None:
+            # Intervalos: los pasos del libro si todos se comprueban (si no, los escribe el sistema).
+            pasos_libro = [(p.get("katex") or "", p.get("explicacion")) for p in b.pasos if isinstance(p, dict)]
+            try:
+                return AL.cadena([(katex_intervalo, None)] + pasos_libro, b.texto)
+            except AL.NoAlgebraico:
+                return None
         if b.katex and AL.VI.armar(b.katex, b.texto, AL.preparar) is not None:
             # Raíces de una cuadrática: la pregunta está en el texto; los pasos del
             # libro se usan si todos se comprueban (si no, los escribe el sistema).
@@ -1208,7 +1305,10 @@ class _Ensamblador:
             final = k == len(cad.pasos)
             if final:
                 cierre = (f"El resultado es {AL.voz_katex(item.respuesta)}." if item.tipo in ("expresion", "vieta") else
+                          f"El resultado es {AL.IN.voz_resultado(item.expr, AL.voz_katex)}." if item.tipo == "intervalo" else
                           f"La solución es {AL.voz(item.valor)}.")
+            elif item.tipo == "intervalo":
+                cierre = como_oracion(AL.IN.voz_paso(formula, item.expr, AL.voz_katex).rstrip(", "))
             else:
                 dicho = AL.voz_katex(AL.dividir_igualdades(formula)[-1] if item.tipo == 'expresion' else formula)
                 cierre = f"Nos queda {dicho.rstrip(', ')}."
@@ -1231,6 +1331,8 @@ class _Ensamblador:
             titulo = f"{titulo} ({titulos[titulo]})"
         que = {"reducir": "reducir esta expresión", "factorizar": "factorizar esta expresión",
                "calcular": (f"hallar {item.expr.parametro}" if item.tipo == "vieta" and item.expr.es_condicion else
+                            "calcular el valor que se pide" if item.tipo == "condicionado" else
+                            AL.IN.que_se_hace(item.expr) if item.tipo == "intervalo" else
                             "calcular lo que se pide con las raíces")}.get(
             item.accion, "resolver esta inecuación" if item.tipo == "inecuacion" else
             "resolver este sistema" if item.tipo == "sistema" else "resolver esta ecuación")
@@ -1389,6 +1491,19 @@ class _Ensamblador:
                 # El banco del contrato es de expresiones: el problema verbal se
                 # deja para que el docente lo escriba (con su parafraseo).
                 self.descartar(b.pagina, "problema verbal", "los problemas verbales se revisan a mano", b.texto or crudo)
+                continue
+            if AL.IN.es_tema(crudo, b.texto) or AL.IN.armar(crudo, b.texto) is not None:
+                # Intervalos: se leen tal cual (los nombres «A = …» se conservan).
+                try:
+                    item = AL.analizar(crudo, b.texto)
+                except AL.NoAlgebraico as e:
+                    self.descartar(b.pagina, "ejercicio", f"no se pudo calcular de forma exacta ({e})", crudo)
+                    continue
+                if item.katex in vistos:
+                    continue
+                vistos.add(item.katex)
+                salida.append(_Ejercicio(b.pagina, item.katex, None, item.respuesta, AL.dificultad(item), [],
+                                         None, None, item, b.texto))
                 continue
             semejantes = AL.exponentes_iguales(crudo) if _RE_SEMEJANTES.search((crudo or "") + " " + (b.texto or "")) else []
             if semejantes:
