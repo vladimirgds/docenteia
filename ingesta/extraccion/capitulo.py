@@ -121,6 +121,21 @@ class _Bloque:
     grafico: dict | None
 
 
+_RE_TERMINO_ALGEBRAICO = re.compile(r"t[ée]rminos? algebraicos?|expresi[oó]n(es)? algebraicas?|parte (literal|variable)", re.I)
+_RE_TEMA_TERMINOS = re.compile(r"t[ée]rminos? algebraicos?|expresiones algebraicas", re.I)
+
+
+def _capitulo_de_terminos(bloques: list) -> bool:
+    """El TEMA del capítulo (títulos y subtítulos) es el término algebraico. No
+    basta con que una definición lo mencione: «Valor numérico: … reemplazar
+    las expresiones algebraicas…» es de otro tema (cap. 10)."""
+    return any(b.tipo in ("titulo", "subtitulo") and _RE_TEMA_TERMINOS.search(b.texto or "") for b in bloques)
+
+
+TERMINO_PROPIO = "6a^{3}b^{2}"  # término del sistema para un capítulo de teoría sin términos legibles
+_RE_MATEMATICA_EN_LINEA = re.compile(r"\$\$?([^$]+?)\$?\$")
+
+
 def _bloques(paginas: list[dict]) -> list[_Bloque]:
     salida: list[_Bloque] = []
     for pagina in paginas:
@@ -132,8 +147,16 @@ def _bloques(paginas: list[dict]) -> list[_Bloque]:
         for b in pagina.get("bloques") or []:
             if not isinstance(b, dict):
                 continue
+            texto, katex = b.get("texto"), b.get("katex")
+            if not (isinstance(katex, str) and katex.strip()) and isinstance(texto, str) and "$" in texto:
+                # El modelo a veces deja la fórmula en el texto («los términos
+                # $8x^{a+2}$ y $-3x^{10}$…») y el campo katex vacío.
+                trozos = [t.strip() for t in _RE_MATEMATICA_EN_LINEA.findall(texto) if t.strip()]
+                if trozos:
+                    katex = " ; ".join(trozos)
+                    texto = _RE_MATEMATICA_EN_LINEA.sub(lambda m: m.group(1), texto).replace("$", "")
             salida.append(_Bloque(
-                numero, b.get("tipo", ""), b.get("texto"), b.get("katex"),
+                numero, b.get("tipo", ""), texto, katex,
                 [p for p in (b.get("pasos") or []) if isinstance(p, dict)],
                 b.get("respuesta"), b.get("parafraseado") is True, b.get("alternativas_omitidas") is True,
                 b.get("grafico") if isinstance(b.get("grafico"), dict) else None,
@@ -388,6 +411,10 @@ def _largo_procedimiento(pasos: object) -> int:
 
 def _locucion_plantilla(item: object) -> str:
     que = {"reducir": "Reduce la expresión", "factorizar": "Factoriza la expresión"}.get(item.accion)
+    if item.tipo == "vieta":
+        pregunta = AL.VI.que_pregunta(item.expr)
+        return (f"En la ecuación de la pizarra, con los números que te tocaron, calcula "
+                f"{pregunta if pregunta != 'el valor pedido' else 'lo que se pide con sus raíces'}.")
     if que is None:
         que = "Resuelve la inecuación" if item.tipo == "inecuacion" else "Resuelve la ecuación"
     previo = f"{item.contexto} " if item.contexto else ""
@@ -402,6 +429,26 @@ def _es_aritmetica(katex: str) -> bool:
         return False
 
 
+def _metodo_sistema(c: tuple) -> str | None:
+    cad = c[1]
+    return cad.item.metodo if isinstance(cad, AL.Cadena) and cad.item.tipo == "sistema" else None
+
+
+def _metodos_de_sistema(cadenas: list[tuple], elegidas: list[tuple]) -> None:
+    """Sistemas (T29): cada método que el libro resuelve (reducción, sustitución,
+    igualación) tiene su procedimiento; entra en lugar del más corto de un
+    método repetido."""
+    for c in cadenas:
+        metodo = _metodo_sistema(c)
+        if metodo is None or c in elegidas or metodo in {_metodo_sistema(e) for e in elegidas}:
+            continue
+        repetidos = [e for e in elegidas if _metodo_sistema(e)
+                     and sum(_metodo_sistema(o) == _metodo_sistema(e) for o in elegidas) > 1]
+        if repetidos:
+            elegidas.remove(min(repetidos, key=lambda e: _largo_procedimiento(e[1])))
+            elegidas.append(c)
+
+
 def _otra_igualdad_algebraica(formula: str) -> tuple[str, str, None] | None:
     """Una sola igualdad con letras: el ejemplo es una variante (otros números)."""
     primero = _RE_IMPLICA.split(formula)[0]
@@ -412,6 +459,10 @@ def _otra_igualdad_algebraica(formula: str) -> tuple[str, str, None] | None:
         return None
     if v is None:
         return None
+    if v.tipo == "sistema":
+        return AL.implicacion_sistema(v)
+    if v.tipo == "condicionado":
+        return AL.igualdad(v.katex)
     katex = (f"{v.katex} \\implies x = {v.respuesta}" if v.tipo == "ecuacion" and "\\implies" in formula
              else f"{v.katex} = {v.respuesta}" if v.tipo == "expresion" else None)
     if katex is None or not AL.verificar_cadena(katex).ok:
@@ -506,6 +557,7 @@ class _Ejercicio:
     ecuacion: object | None = None  # EC.Ecuacion (cap. «Ecuaciones exponenciales»)
     algebra: object | None = None   # AL.Item (expresiones, ecuaciones e inecuaciones con letras)
     instruccion: str | None = None  # «Factoriza:», «Reduce:»… (decide qué se pide)
+    propio: bool = False  # escrito por el sistema desde la definición (capítulo de teoría)
 
 
 @dataclass
@@ -749,6 +801,20 @@ class _Ensamblador:
         metodos: list[dict] = []
         vistos: set[str] = set()
         for regla, ejemplos in candidatos:
+            if regla.katex and AL.VV.tiene_raices(regla.katex):
+                # «x₁ + x₂ = −b/a»: la regla general se comprueba con letras y el
+                # ejemplo es uno del capítulo que pregunta lo mismo.
+                metodo = self.metodo_vieta(regla, bloques)
+                if metodo is not None and metodo["titulo"].lower() not in vistos:
+                    vistos.add(metodo["titulo"].lower())
+                    metodo["orden"] = len(metodos) + 1
+                    metodos.append(metodo)
+                elif metodo is None:
+                    self.descartar(regla.pagina, "regla", "no se encontró un ejemplo del capítulo que use esta regla",
+                                   regla.katex)
+                if len(metodos) >= MAX_METODOS:
+                    break
+                continue
             igualdades: list[tuple[str, str, str | None]] = []
             if regla.katex:
                 # La regla trae su propio ejemplo con letras («3x² + 5x² = 8x²»).
@@ -869,43 +935,117 @@ class _Ensamblador:
             metodos.extend(self.metodos_de_definiciones(bloques))
         return metodos
 
+    def metodo_vieta(self, regla: _Bloque, bloques: list[_Bloque]) -> dict | None:
+        """Suma o producto de raíces: la regla del libro sobre la forma general
+        (comprobada con letras) y un ejemplo del capítulo con la misma pregunta."""
+        partes = AL.dividir_igualdades(AL.VI.normalizar(regla.katex or ""))
+        if len(partes) != 2:
+            return None
+        lado = re.sub(r"\s+", "", partes[0])
+        forma = {"x_1+x_2": AL.VI.SUMA, "x_1\\cdotx_2": AL.VI.PRODUCTO, "x_1x_2": AL.VI.PRODUCTO}.get(lado)
+        if forma is None:
+            return None
+        regla_general = f"a x^2 + b x + c = 0;\\ {forma} \\implies {forma} = {AL.separar_letras(partes[1].strip())}"
+        if not AL.verificar_cadena(regla_general).ok:
+            return None
+        ejemplos: list[object] = []
+        for b in sorted(bloques, key=lambda b: b.tipo != "ejemplo_resuelto"):
+            katex = b.katex or _candidata_katex(b)  # la lectura del modelo deja la fórmula en el texto
+            if b.tipo not in ("ejemplo_resuelto", "ejercicio") or not katex:
+                continue
+            try:
+                item = AL.analizar(katex, b.texto)
+            except AL.NoAlgebraico:
+                continue
+            if item.tipo == "vieta" and not item.expr.es_condicion and re.sub(r"\s+", "", AL.VI.lado(item.expr)) == \
+                    re.sub(r"\s+", "", forma):
+                ejemplos.append(item)
+                break
+        if not ejemplos:
+            return None
+        otro = AL.variante(ejemplos[0], 1)
+        ejemplo = otro or ejemplos[0]
+        formula_ejemplo = f"{ejemplo.katex} \\implies {forma} = {ejemplo.respuesta}"
+        if not AL.verificar_cadena(formula_ejemplo).ok:
+            return None
+        titulo = AL.titulo(ejemplo)
+        voz = sanear_voz(_RE_VINETA.sub("", (regla.texto or "").strip()))
+        frases = [como_oracion(o) for o in _oraciones_completas(voz)][:2] if voz else []
+        frases.append("Se cumple en toda ecuación cuadrática a x al cuadrado más b x más c igual a cero, con a "
+                      "distinto de cero.")
+        que = "la suma de sus raíces" if forma == AL.VI.SUMA else "el producto de sus raíces"
+        ecuacion = AL.voz_katex(ejemplo.katex.split(";")[0])
+        return {
+            "orden": 0,
+            "titulo": titulo[:200],
+            "explicacion_avatar": " ".join(frases),
+            "formula_katex": regla_general,
+            "ejemplo_katex": formula_ejemplo,
+            "locucion_avatar": f"Por ejemplo, en la ecuación {ecuacion}, {que} es {AL.voz_katex(ejemplo.respuesta)}.",
+            "grafico_svg": None,
+            "revision_humana": {"pendiente": True, "motivos": [
+                "La fórmula de la pizarra es la regla del libro, comprobada con letras; el ejemplo es "
+                + ("una variante de un ejercicio del libro" if otro is not None else "un ejemplo del libro")
+                + ", con la respuesta comprobada."]},
+        }
+
     def metodos_de_definiciones(self, bloques: list[_Bloque]) -> list[dict]:
         """Capítulo de teoría (p. ej. «Expresiones algebraicas»): el método se
         deriva de la definición de término algebraico: coeficiente por parte
-        variable, con un ejemplo propio (otros números)."""
-        metodos: list[dict] = []
-        for b in bloques:
-            if b.tipo not in ("definicion", "regla") or not b.katex or not b.texto:
+        variable, con un ejemplo propio (otros números).
+
+        El término puede venir de cualquier bloque (la lectura real separa
+        «Ejemplo:», «7x» y la definición en bloques distintos). Si el capítulo
+        define el término algebraico pero no queda ninguno legible, el sistema
+        usa uno propio."""
+        definicion = next((b for b in bloques if b.tipo in ("definicion", "regla") and b.texto
+                           and _RE_TERMINO_ALGEBRAICO.search(b.texto)), None) \
+            or next((b for b in bloques if b.tipo in ("definicion", "regla") and b.texto and b.katex), None)
+        de_teoria = _capitulo_de_terminos(bloques)
+        terminos: list[str] = []
+        for b in sorted(bloques, key=lambda b: b.tipo not in ("definicion", "regla")):
+            if not de_teoria and not (b.tipo in ("definicion", "regla") and b.texto):
                 continue
-            for trozo in re.split(r";|\\quad", b.katex):
-                forma = AL.descomponer_termino(trozo)
-                otro = AL.otro_termino(trozo)
-                ejemplo = AL.descomponer_termino(otro) if otro else None
-                if forma is None or ejemplo is None:
-                    continue
-                texto = re.sub(r"[“”«»]", "", b.texto.strip())
-                encabezado = re.match(r"^([^:.]{4,60})[:.]\s*(.*)$", texto)
-                titulo = tipo_oracion(encabezado.group(1)) if encabezado else _titulo_de_regla(texto)
-                if not _titulo_aceptable(titulo):
-                    titulo = "Partes de un término algebraico"
-                voz = sanear_voz(encabezado.group(2) if encabezado else texto) or ""
-                frases = [como_oracion(o) for o in _oraciones_completas(voz)][:3]
-                while len(frases) < 2:
-                    frases.append("Observa en la pizarra el coeficiente y la parte variable." if not frases else
-                                  "El coeficiente es el número y la parte variable, las letras con sus exponentes.")
-                metodos.append({
-                    "orden": len(metodos) + 1,
-                    "titulo": titulo[:200],
-                    "explicacion_avatar": " ".join(frases),
-                    "formula_katex": forma[0],
-                    "ejemplo_katex": ejemplo[0],
-                    "locucion_avatar": f"Por ejemplo, {ejemplo[1]}.",
-                    "grafico_svg": None,
-                    "revision_humana": {"pendiente": True, "motivos": [
-                        "Método derivado de la definición del libro (capítulo de teoría): la fórmula muestra el "
-                        "coeficiente por la parte variable; el ejemplo usa otros números."]},
-                })
-                break
+            crudo = (_candidata_katex(b) if de_teoria else b.katex) or ""
+            for trozo in re.split(r";|\\quad|,", crudo):
+                if trozo.strip() and trozo.strip() not in terminos:
+                    terminos.append(trozo.strip())
+        if de_teoria:
+            terminos.append(TERMINO_PROPIO)
+        metodos: list[dict] = []
+        usados: set[str] = set()
+        for trozo in terminos:
+            forma = AL.descomponer_termino(trozo)
+            otro = AL.otro_termino(trozo)
+            ejemplo = AL.descomponer_termino(otro) if otro else None
+            if forma is None or ejemplo is None or forma[0] in usados:
+                continue
+            usados.add(forma[0])
+            texto = re.sub(r"[“”«»]", "", (definicion.texto if definicion else "").strip())
+            encabezado = re.match(r"^([^:.]{4,60})[:.]\s*(.*)$", texto)
+            titulo = tipo_oracion(encabezado.group(1)) if encabezado else _titulo_de_regla(texto) if texto else ""
+            if not _titulo_aceptable(titulo) or _RE_TERMINO_ALGEBRAICO.search(titulo):
+                titulo = "Partes de un término algebraico"
+            voz = sanear_voz(encabezado.group(2) if encabezado else texto) or ""
+            frases = [como_oracion(o) for o in _oraciones_completas(voz)][:3]
+            while len(frases) < 2:
+                frases.append("Observa en la pizarra el coeficiente y la parte variable." if not frases else
+                              "El coeficiente es el número y la parte variable, las letras con sus exponentes.")
+            propio = trozo == TERMINO_PROPIO
+            metodos.append({
+                "orden": len(metodos) + 1,
+                "titulo": titulo[:200],
+                "explicacion_avatar": " ".join(frases),
+                "formula_katex": forma[0],
+                "ejemplo_katex": ejemplo[0],
+                "locucion_avatar": f"Por ejemplo, {ejemplo[1]}.",
+                "grafico_svg": None,
+                "revision_humana": {"pendiente": True, "motivos": [
+                    ("Método escrito por el sistema a partir de la definición de término algebraico (el libro no "
+                     "trae un término que se pudiera leer): revisa la fórmula y el ejemplo." if propio else
+                     "Método derivado de la definición del libro (capítulo de teoría): la fórmula muestra el "
+                     "coeficiente por la parte variable; el ejemplo usa otros números.")]},
+            })
             if len(metodos) >= 2:
                 break
         return metodos
@@ -1000,6 +1140,19 @@ class _Ensamblador:
         """Ejemplo resuelto con letras: los pasos del libro (el cliente autoriza
         copiar procedimientos), comprobados con SymPy."""
         piezas: list[tuple[str, str | None]] = []
+        if b.katex and AL.VI.armar(b.katex, b.texto, AL.preparar) is not None:
+            # Raíces de una cuadrática: la pregunta está en el texto; los pasos del
+            # libro se usan si todos se comprueban (si no, los escribe el sistema).
+            pasos_libro = [(p.get("katex") or "", p.get("explicacion")) for p in b.pasos if isinstance(p, dict)]
+            try:
+                return AL.cadena([(b.katex, None)] + pasos_libro, b.texto)
+            except AL.NoAlgebraico:
+                return None
+        if b.katex and AL.SI.es_sistema(AL.SI.normalizar(b.katex.strip())):
+            try:
+                return AL.cadena([(b.katex, None)], b.texto)  # los pasos los escribe el sistema
+            except AL.NoAlgebraico:
+                return None
         if b.katex:
             semejantes = (AL.exponentes_iguales(b.katex)
                           if _RE_SEMEJANTES.search(b.katex + " " + (b.texto or "")) else [])
@@ -1035,7 +1188,9 @@ class _Ensamblador:
                 continue
             vistos.add(v.katex)
             cad = AL.Cadena(v, pasos, ["Procedimiento escrito por el sistema (el libro no trae suficientes ejemplos "
-                                       "resueltos) sobre una variante de un ejercicio del libro: revisa los pasos."])
+                                       "resueltos) sobre " + ("un ejercicio propio, derivado de la definición"
+                                                              if c.propio else "una variante de un ejercicio del libro")
+                                       + ": revisa los pasos."])
             bloque = _Bloque(c.pagina, "ejemplo_resuelto", c.instruccion, v.katex, [], None, False, False, None)
             salida.append((bloque, cad, cad.motivos))
         return salida
@@ -1052,10 +1207,11 @@ class _Ensamblador:
             expl = sanear_voz(explicacion) if explicacion else None
             final = k == len(cad.pasos)
             if final:
-                cierre = (f"El resultado es {AL.voz_katex(item.respuesta)}." if item.tipo == "expresion" else
+                cierre = (f"El resultado es {AL.voz_katex(item.respuesta)}." if item.tipo in ("expresion", "vieta") else
                           f"La solución es {AL.voz(item.valor)}.")
             else:
-                cierre = f"Nos queda {AL.voz_katex(AL.dividir_igualdades(formula)[-1] if item.tipo == 'expresion' else formula)}."
+                dicho = AL.voz_katex(AL.dividir_igualdades(formula)[-1] if item.tipo == 'expresion' else formula)
+                cierre = f"Nos queda {dicho.rstrip(', ')}."
             locucion = f"{como_oracion(expl)} {cierre}" if expl else cierre
             titulo_paso = (tipo_oracion(expl.rstrip(".")) if expl and len(expl) <= 90 else
                            "Resultado" if final else f"Paso {k}")
@@ -1073,8 +1229,11 @@ class _Ensamblador:
         titulos[titulo] = titulos.get(titulo, 0) + 1
         if titulos[titulo] > 1:
             titulo = f"{titulo} ({titulos[titulo]})"
-        que = {"reducir": "reducir esta expresión", "factorizar": "factorizar esta expresión"}.get(
-            item.accion, "resolver esta inecuación" if item.tipo == "inecuacion" else "resolver esta ecuación")
+        que = {"reducir": "reducir esta expresión", "factorizar": "factorizar esta expresión",
+               "calcular": (f"hallar {item.expr.parametro}" if item.tipo == "vieta" and item.expr.es_condicion else
+                            "calcular lo que se pide con las raíces")}.get(
+            item.accion, "resolver esta inecuación" if item.tipo == "inecuacion" else
+            "resolver este sistema" if item.tipo == "sistema" else "resolver esta ecuación")
         previo = f"{item.contexto} " if item.contexto else ""
         proc = {
             "orden": 0,
@@ -1125,6 +1284,7 @@ class _Ensamblador:
         # (con pasos) antes que los ejemplos sueltos de la introducción.
         elegidas = sorted(cadenas, key=lambda c: -_largo_procedimiento(c[1])
                           - (10 if isinstance(c[1], EC.Ecuacion) and c[0].pasos else 0))[:MAX_PROCEDIMIENTOS]
+        _metodos_de_sistema(cadenas, elegidas)
         elegidas.sort(key=lambda c: cadenas.index(c))
         for c in cadenas:
             if c not in elegidas:
@@ -1466,6 +1626,26 @@ class _Ensamblador:
             elegidos.append(nuevo)
             return
 
+    def propios(self, bloques: list[_Bloque], elegidos: list[_Generado], candidatos: list[_Ejercicio]) -> list[_Ejercicio]:
+        """Capítulo de teoría con menos del mínimo de ejercicios (cliente: «derivar
+        métodos desde las definiciones y generar su propia combinación de
+        ejercicios verificables»): completa el banco con igualdades de exponentes
+        escritas por el sistema, repartidas en los tres niveles. Devuelve todos
+        los moldes propios (sirven también para las plantillas)."""
+        if not _capitulo_de_terminos(bloques):
+            return []
+        ocupados = {_compacto(g.enunciado) for g in elegidos} | {_compacto(c.katex) for c in candidatos}
+        moldes = [_Ejercicio(0, item.katex, None, item.respuesta, nivel, [], algebra=item, propio=True)
+                  for nivel, item in AL.ejercicios_de_definicion() if _compacto(item.katex) not in ocupados]
+        while len(elegidos) < EJERCICIOS_FIJOS:
+            libres = [m for m in moldes if all(g.molde is not m for g in elegidos)]
+            if not libres:
+                break
+            cuenta = {n: sum(g.dificultad == n for g in elegidos) for n in NIVELES}
+            m = min(libres, key=lambda m: (cuenta[m.dificultad], NIVELES.index(m.dificultad)))
+            elegidos.append(_Generado(m, None, m.katex, m.respuesta, algebra=m.algebra, nivel=m.dificultad))
+        return moldes
+
     def mas_plantillas(self, elegidos: list[_Generado], fuentes: list[_Ejercicio]) -> None:
         """El IC pide al menos 3 plantillas: si faltan, se sacan de moldes no
         usados o de ejemplos resueltos y reemplazan un ítem concreto (del mismo
@@ -1517,9 +1697,12 @@ class _Ensamblador:
         candidatos = self.candidatos(bloques)
         self.nivelar(candidatos)
         elegidos = self.banco(candidatos)
+        propios = self.propios(bloques, elegidos, candidatos)
         ejemplos = self.ejemplos_ecuacion(bloques)
-        self.con_tres_huecos(elegidos, [c for c in candidatos if all(g.molde is not c for g in elegidos)] + ejemplos)
-        self.mas_plantillas(elegidos, [c for c in candidatos if all(g.molde is not c for g in elegidos)] + ejemplos)
+        self.con_tres_huecos(elegidos, [c for c in candidatos if all(g.molde is not c for g in elegidos)] + ejemplos
+                             + propios)
+        self.mas_plantillas(elegidos, [c for c in candidatos if all(g.molde is not c for g in elegidos)] + ejemplos
+                            + propios)
         self.nivelar_banco(elegidos)
         # Primero los concretos y luego las plantillas, cada grupo por nivel.
         elegidos.sort(key=lambda g: (g.plantilla is not None, NIVELES.index(g.dificultad)))
@@ -1527,7 +1710,9 @@ class _Ensamblador:
         for g in elegidos:
             c = g.molde
             nivel = g.dificultad
-            origen = (f"Generado a partir de un ejercicio del libro (pág. {c.pagina}), que sólo sirvió de molde: "
+            origen = ("Ejercicio propio del sistema, derivado de la definición del capítulo (el libro no trae "
+                      "suficientes ejercicios que se puedan calcular): " if c.propio else
+                      f"Generado a partir de un ejercicio del libro (pág. {c.pagina}), que sólo sirvió de molde: "
                       if c.pagina else "Generado a partir de un ejemplo del libro, que sólo sirvió de molde: ")
             motivos = [m for m in c.motivos if not m.startswith(("Se corrigió", "Enunciado parafraseado", "La respuesta impresa"))]
             if c.grafico:
@@ -1573,7 +1758,7 @@ class _Ensamblador:
                 "revision_humana": {"pendiente": True, "motivos": [
                     origen + "esta variante usa otros números; revisa la clave."] + motivos},
             })
-        return lista, candidatos
+        return lista, candidatos + propios
 
 
 def _fracciones_reducidas(katex: str) -> bool:

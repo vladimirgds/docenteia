@@ -46,6 +46,8 @@ from .latex import (
     ubicar_huecos,
     validar_locucion,
 )
+from .sistemas import Sistema, analizar_par, analizar_sistema, cumple, es_sistema, formatear_par
+from . import condicionado, vieta
 from .normalizar import (
     Relacion,
     analizar_enunciado,
@@ -56,6 +58,7 @@ from .normalizar import (
     conjuntos_iguales,
     expresiones_iguales,
     formatear,
+    resolver_literal,
     resolver_relacion,
     simbolo_variable,
 )
@@ -103,11 +106,26 @@ def _fallo_por(error: ErrorVerificacion, totales: int = 1) -> Resultado:
 def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Set:
     sentencia = analizar_enunciado(enunciado, lim)
     if isinstance(sentencia, Relacion):
-        return resolver_relacion(sentencia, simbolo_variable(variable))
+        x = simbolo_variable(variable)
+        libres = sentencia.izquierda.free_symbols | sentencia.derecha.free_symbols
+        # Ecuación literal: las demás letras son parámetros (a, b, m, n…), nunca
+        # otra incógnita (y, z): «x + y = 3» sigue siendo de dos incógnitas.
+        if x in libres and libres != {x} and not any(str(s) in "xyz" for s in libres - {x}):
+            return resolver_literal(sentencia, x)  # «3x + m + 1 = 2x + 2m» → m − 1
+        return resolver_relacion(sentencia, x)
     return sentencia
 
 
 def _comprobar(enunciado: object, respuesta: object, variable: str, lim: Limites) -> tuple[bool, str]:
+    if vieta.es_vieta(enunciado):  # suma, producto… de las raíces, o el parámetro
+        return vieta.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
+    if condicionado.es_condicionado(enunciado):  # «a + b = 3; ab = 2; M = a² + b²»
+        return condicionado.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
+    if es_sistema(enunciado):  # sistema 2×2: la respuesta es el par (x; y)
+        sistema = analizar_sistema(enunciado, lim)  # type: ignore[arg-type]
+        par = analizar_par(respuesta, lim)
+        ok = all(expresiones_iguales(a, b) for a, b in zip(sistema.solucion, par))
+        return ok, formatear_par(sistema.solucion)
     esperado = _solucion(enunciado, variable, lim)
     dada = analizar_respuesta(respuesta, variable, lim)
     return coinciden(esperado, dada), formatear(esperado)
@@ -298,6 +316,8 @@ class _Paso:
     #: Diferencia `izquierda - derecha` de la relación (para sustituir).
     diferencia: sp.Expr | None = None
     op: str | None = None
+    #: Sistema 2×2 (cada paso de su resolución es otro sistema).
+    sistema: Sistema | None = None
 
 
 _RELACIONES_SP = {"<": sp.Lt, ">": sp.Gt, "<=": sp.Le, ">=": sp.Ge}
@@ -305,6 +325,8 @@ _RELACIONES_SP = {"<": sp.Lt, ">": sp.Gt, "<=": sp.Le, ">=": sp.Ge}
 
 def _validar_enunciado(texto: str, x: sp.Symbol, lim: Limites) -> _Paso:
     """Valida UN enunciado de la cadena, de forma independiente."""
+    if es_sistema(texto):
+        return _Paso(True, sistema=analizar_sistema(texto, lim))
     prop = analizar_proposicion(texto, lim)
     if prop.op is None:
         raise ErrorNoSoportado("cada enunciado de la cadena debe ser una igualdad o una desigualdad")
@@ -358,6 +380,20 @@ class _ErrorImplicacion(ErrorVerificacion):
 
 def _comprobar_implicacion(anterior: _Paso, siguiente: _Paso, x: sp.Symbol) -> None:
     """¿Todo lo que cumple `anterior` cumple `siguiente`? Si no se puede decidir, falla."""
+    if anterior.sistema is not None or siguiente.sistema is not None:
+        if anterior.sistema is None:
+            raise ErrorNoSoportado("un sistema no se deduce de una sola ecuación")
+        punto = anterior.sistema.solucion
+        if siguiente.sistema is not None:
+            valido = cumple(siguiente.sistema, punto)
+        elif siguiente.op == "=" and siguiente.diferencia is not None:
+            valido = expresiones_iguales(siguiente.diferencia.subs({x: punto[0], sp.Symbol("y"): punto[1]}),
+                                         sp.Integer(0))
+        else:
+            raise ErrorNoSoportado("no se puede decidir si la implicación es válida")
+        if not valido:
+            raise _ErrorImplicacion("no se deduce del sistema anterior")
+        return
     if anterior.conjunto is not None and siguiente.conjunto is not None:
         sobrante = sp.Complement(anterior.conjunto, siguiente.conjunto)
         if sobrante == sp.S.EmptySet:
@@ -394,6 +430,11 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     except ErrorVerificacion as error:
         return _fallo_por(error)
 
+    if enunciados and vieta.es_vieta(enunciados[0].texto):
+        return _cadena_vieta([e.texto for e in enunciados], lim)
+    if enunciados and condicionado.es_condicionado(enunciados[0].texto):
+        return _cadena_vieta([e.texto for e in enunciados], lim, condicionado)
+
     informe: list[dict[str, Any]] = []
     pasos: list[_Paso | None] = []
     for indice, enunciado in enumerate(enunciados, start=1):
@@ -428,7 +469,8 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     normalizada = None
     if fallido is None and ultimo is not None:
         resultado_final = ultimo.conjunto if ultimo.conjunto is not None else ultimo.soluciones
-        normalizada = formatear(resultado_final) if resultado_final is not None else None
+        normalizada = (formatear_par(ultimo.sistema.solucion) if ultimo.sistema is not None else
+                       formatear(resultado_final) if resultado_final is not None else None)
     detalle = {"enunciados": informe}
     if fallido is not None:
         detalle["enunciado_fallido"] = fallido["indice"]
@@ -441,6 +483,39 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
             detalle,
             fallido["codigo"],
         )
+    return Resultado(True, "", normalizada, 1, 1, detalle)
+
+
+def _cadena_vieta(textos: list[str], lim: Limites, modulo: Any = vieta) -> Resultado:
+    """Procedimiento con contexto: el enunciado 1 es la ecuación (o las condiciones)
+    y lo que se pregunta; cada paso es una igualdad cuyos miembros valen lo mismo
+    con ese enunciado. `modulo`: `vieta` (raíces) o `condicionado` (valor numérico)."""
+    try:
+        contexto = (modulo.analizar_vieta(textos[0], lim) if modulo is vieta else
+                    modulo.analizar_condicionado(textos[0], lim))
+    except ErrorVerificacion as error:
+        resultado = _fallo_por(error)
+        resultado.detalle.update({"enunciados": [{"indice": 1, "ok": False, **error_a_dict(error)}],
+                                  "enunciado_fallido": 1})
+        return resultado
+    informe: list[dict[str, Any]] = [{"indice": 1, "ok": True}]
+    for indice, texto in enumerate(textos[1:], start=2):
+        try:
+            modulo.comprobar_paso(contexto, texto, lim)
+            informe.append({"indice": indice, "ok": True})
+        except ErrorVerificacion as error:
+            informe.append({"indice": indice, "ok": False, **error_a_dict(error)})
+        except Exception as error:
+            print(f"[verificador] error interno: {type(error).__name__}", file=sys.stderr)
+            informe.append({"indice": indice, "ok": False, "codigo": "error_interno", "motivo": "error interno"})
+    fallido = next((e for e in informe if not e["ok"]), None)
+    detalle: dict[str, Any] = {"enunciados": informe}
+    if fallido is not None:
+        detalle["enunciado_fallido"] = fallido["indice"]
+        return Resultado(False, f"enunciado {fallido['indice']} de {len(informe)}: {fallido['motivo']}",
+                         None, 0, 1, detalle, fallido["codigo"])
+    normalizada = (modulo.formatear(contexto) if len(textos) == 1 or modulo.concluye(contexto, textos[-1], lim)
+                   else None)
     return Resultado(True, "", normalizada, 1, 1, detalle)
 
 

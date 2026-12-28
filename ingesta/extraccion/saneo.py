@@ -21,7 +21,7 @@ import re
 from verificador.base import ErrorVerificacion
 from verificador.latex import validar_latex, validar_locucion
 
-from . import aritmetica
+from . import aritmetica, sistemas
 
 _UNICODE_KATEX = {
     "−": "-", "–": "-", "—": "-", "×": "\\times ", "÷": "\\div ", "·": "\\cdot ", "≤": "\\le ", "≥": "\\ge ",
@@ -42,10 +42,12 @@ def sanear_katex(texto: str | None) -> str | None:
     for origen, destino in _UNICODE_KATEX.items():
         t = t.replace(origen, destino)
     t = t.strip("$").strip()
+    t = sistemas.normalizar(t)
     t = t.replace("\\left", "").replace("\\right", "")
     t = re.sub(r"\\mbox\{([^{}]*)\}", r"\\text{\1}", t)
     t = re.sub(r"(=\s*\?*\s*)+$", "", t).strip()  # «-4 + 5 =» → «-4 + 5»
-    t = _RE_PRODUCTO_TRAS_GRUPO.sub(r"\1 \\cdot \2", t)
+    if not sistemas.es_sistema(t):  # en un sistema, «\\end{cases}» no va seguido de un factor
+        t = _RE_PRODUCTO_TRAS_GRUPO.sub(r"\1 \\cdot \2", t)
     t = _RE_ESPACIOS.sub(" ", t).strip()
     if not t:
         return None
