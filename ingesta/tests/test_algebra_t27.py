@@ -68,7 +68,7 @@ def test_analiza_y_calcula(katex, instruccion, respuesta):
     ("\\begin{cases} xy=12 \\\\ x+y=7 \\end{cases}", "primer grado"),
     ("p+q=9, pq=14", "condiciones"),
     ("5x^{m} + 2x^{4} \\equiv 7x^{4}", "≡"),
-    ("A = [-2; 5\\rangle", "intervalos"),
+    ("A = [-2; 5\\rangle", "intervalo"),
     ("x + 1 = x + 1", "ninguna o todas"),
 ])
 def test_lo_no_admitido_se_explica(katex, motivo):

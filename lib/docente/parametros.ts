@@ -66,7 +66,8 @@ export const LIMITE_EXHAUSTIVO = 240;
 /** Cuántas combinaciones se comprueban cuando el espacio es demasiado grande. */
 export const MUESTRAS_POR_DEFECTO = 24;
 
-const PATRON_HUECO = /\{\s*([A-Za-z][A-Za-z0-9_]{0,15})\s*\}/g;
+// «\mathbb{Z}», «\text{o}»: el argumento de un comando no es un hueco.
+const PATRON_HUECO = /(?<!\\(?:mathbb|mathrm|text|operatorname)\s*)\{\s*([A-Za-z][A-Za-z0-9_]{0,15})\s*\}/g;
 
 /** Los huecos que aparecen en un texto, sin repetir y en orden de aparición. */
 export function huecosDe(texto: string): string[] {

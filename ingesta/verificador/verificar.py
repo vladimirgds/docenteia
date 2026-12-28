@@ -47,7 +47,7 @@ from .latex import (
     validar_locucion,
 )
 from .sistemas import Sistema, analizar_par, analizar_sistema, cumple, es_sistema, formatear_par
-from . import condicionado, vieta
+from . import condicionado, intervalo, vieta
 from .normalizar import (
     Relacion,
     analizar_enunciado,
@@ -117,6 +117,8 @@ def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Se
 
 
 def _comprobar(enunciado: object, respuesta: object, variable: str, lim: Limites) -> tuple[bool, str]:
+    if intervalo.es_intervalo(enunciado):  # «-2 < x \le 7», «A = …; A \cup B», «x \in S; 5x + 3»
+        return intervalo.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
     if vieta.es_vieta(enunciado):  # suma, producto… de las raíces, o el parámetro
         return vieta.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
     if condicionado.es_condicionado(enunciado):  # «a + b = 3; ab = 2; M = a² + b²»
@@ -430,6 +432,21 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     except ErrorVerificacion as error:
         return _fallo_por(error)
 
+    if enunciados and any(intervalo.es_intervalo(e.texto) for e in enunciados) and not vieta.es_vieta(enunciados[0].texto) \
+            and not condicionado.es_condicionado(enunciados[0].texto):
+        textos = [e.texto for e in enunciados]
+        directo = _cadena_vieta(textos, lim, intervalo)
+        if directo.ok:
+            return directo
+        # Regla con letras («a < x < b ⟹ x ∈ ⟨a; b⟩»): se comprueba con varios números a < b.
+        casos = intervalo.instancias(" \\implies ".join(textos))
+        if casos:
+            for caso in casos:
+                r = _cadena_vieta([e.texto for e in dividir_implicaciones(caso, lim)], lim, intervalo)
+                if not r.ok:
+                    return directo
+            return Resultado(True, "", None, 1, 1, {"instancias": len(casos)})
+        return directo
     if enunciados and vieta.es_vieta(enunciados[0].texto):
         return _cadena_vieta([e.texto for e in enunciados], lim)
     if enunciados and condicionado.es_condicionado(enunciados[0].texto):
@@ -492,6 +509,7 @@ def _cadena_vieta(textos: list[str], lim: Limites, modulo: Any = vieta) -> Resul
     con ese enunciado. `modulo`: `vieta` (raíces) o `condicionado` (valor numérico)."""
     try:
         contexto = (modulo.analizar_vieta(textos[0], lim) if modulo is vieta else
+                    modulo.analizar_intervalo(textos[0], lim) if modulo is intervalo else
                     modulo.analizar_condicionado(textos[0], lim))
     except ErrorVerificacion as error:
         resultado = _fallo_por(error)

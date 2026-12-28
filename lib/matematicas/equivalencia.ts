@@ -1,5 +1,6 @@
 import { analizar, evaluar, variablesDe, type Nodo } from "./expresiones.ts";
 import { pareceMatematica } from "./index.ts";
+import { compararConjuntos } from "./intervalos.ts";
 import { checkAnswer } from "../../public/pseLight.js";
 
 /**
@@ -175,6 +176,12 @@ export function compararRespuesta(dada: string, esperada: string): Comparacion {
 
   if (!referencia) return { conocido: false, correcto: false, via: "heredado" };
   if (!respuesta) return { conocido: true, correcto: false, via: "heredado" };
+
+  // Intervalos y desigualdades (cap. «Intervalos»): «]-2; 7]», «(-2, 7]» y
+  // «⟨-2; 7]» son el mismo conjunto, igual que «x>=2» y «x \ge 2». Sólo cuando
+  // la respuesta esperada ES un intervalo o una desigualdad; si no, nada cambia.
+  const conjuntos = compararConjuntos(respuesta, referencia);
+  if (conjuntos !== null) return { conocido: true, correcto: conjuntos, via: "equivalencia" };
 
   // La vía simbólica sólo se usa sobre lo que ES matemática. Una respuesta en
   // prosa —"la respuesta es 4", "8 metros/segundo"— se dejaría analizar como un

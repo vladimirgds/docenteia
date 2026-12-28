@@ -29,13 +29,16 @@ import sympy as sp
 from verificador.base import ErrorVerificacion, Limites
 from verificador.normalizar import Relacion, analizar_enunciado, resolver_literal, resolver_relacion, simbolo_variable
 from verificador.sistemas import analizar_sistema, formatear_par
+from verificador.latex import validar_latex
 from verificador.verificar import verificar_cadena, verificar_ejercicio
 
 from verificador import condicionado as VC
+from verificador import intervalo as VN
 from verificador import vieta as VV
 
 from . import aritmetica as A
 from . import condicionado as CO
+from . import intervalo as IN
 from . import sistemas as SI
 from . import vieta as VI
 
@@ -101,7 +104,7 @@ def _renombrar(t: str, vieja: str, nueva: str) -> str:
 @dataclass
 class Item:
     katex: str          # enunciado para la pizarra (y para el verificador)
-    tipo: str           # "expresion" | "ecuacion" | "inecuacion" | "sistema" | "vieta" | "condicionado"
+    tipo: str           # "expresion" | "ecuacion" | "inecuacion" | "sistema" | "vieta" | "condicionado" | "intervalo"
     accion: str         # "reducir" | "factorizar" | "resolver" | "calcular" (raíces)
     valor: object       # sp.Expr (expresión), sp.Set (relación) o par (x, y) (sistema)
     respuesta: str      # KaTeX que el verificador acepta
@@ -226,7 +229,29 @@ def _analizar_condicionado(t: str) -> Item:
     return item
 
 
+def _analizar_intervalo(t: str) -> Item:
+    """Intervalos: una desigualdad, operaciones de conjuntos, valores de una expresión, máximos y mínimos."""
+    try:
+        c = VN.analizar_intervalo(t, _LIM)
+    except ErrorVerificacion as e:
+        raise NoAlgebraico(e.motivo) from e
+    except Exception as e:
+        raise NoAlgebraico("no se pudo leer el intervalo") from e
+    if c.valor in (sp.S.EmptySet, sp.S.Reals):
+        raise NoAlgebraico("el resultado es vacío o todos los reales: no hay nada que practicar")
+    letras = ({str(c.variable)} if c.variable is not None else set()) | {str(l) for l in c.letras}
+    item = Item(t, "intervalo", "calcular", c.valor, VN.formatear(c), c, 1, letras)
+    if not _verificado(item.katex, item.respuesta):
+        raise NoAlgebraico("el verificador no acepta la respuesta calculada")
+    return item
+
+
 def analizar(katex: str, instruccion: str | None = None) -> Item:
+    intervalo = IN.armar(katex, instruccion)
+    if intervalo is not None:
+        return _analizar_intervalo(intervalo)
+    if IN.es_tema(katex, instruccion):
+        raise NoAlgebraico(IN.motivo_rechazo(katex, instruccion))
     vieta = VI.armar(katex, instruccion, preparar)
     if vieta is not None:
         return _analizar_vieta(vieta)
@@ -334,6 +359,8 @@ def puntaje(item: Item) -> int:
         return _puntaje_vieta(item)
     if item.tipo == "condicionado":
         return CO.puntaje(item.expr, item.katex)
+    if item.tipo == "intervalo":
+        return IN.puntaje(item.expr, item.katex)
     base = item.expr if item.tipo == "expresion" else (item.expr.izquierda - item.expr.derecha)
     return int(sp.count_ops(base)) + 4 * item.grado + len(item.katex) // 12
 
@@ -498,6 +525,8 @@ def locucion(item: Item) -> str:
         return VI.locucion(item.expr, voz_katex)
     if item.tipo == "condicionado":
         return CO.locucion(item.expr, item.katex, voz_katex)
+    if item.tipo == "intervalo":
+        return IN.locucion(item.expr, item.katex, voz_katex)
     verbo = {"reducir": "Reduce", "factorizar": "Factoriza", "resolver": "Resuelve"}[item.accion]
     texto = voz_item(item)
     previo = f"{item.contexto} " if item.contexto else ""
@@ -513,6 +542,8 @@ def pistas(item: Item) -> list[str]:
         return VI.pistas(item.expr)
     if item.tipo == "condicionado":
         return CO.pistas(item.expr)
+    if item.tipo == "intervalo":
+        return IN.pistas(item.expr)
     if item.accion == "factorizar":
         return ["Busca primero un factor común a todos los términos y sácalo.",
                 "Si no hay factor común, prueba una identidad: diferencia de cuadrados, trinomio cuadrado "
@@ -575,6 +606,8 @@ def titulo(item: Item) -> str:
         return VI.titulo(item.expr)
     if item.tipo == "condicionado":
         return CO.titulo(item.expr)
+    if item.tipo == "intervalo":
+        return IN.titulo(item.expr)
     if item.accion == "factorizar":
         return _titulo_factorizar(item.expr)
     if item.tipo == "inecuacion":
@@ -662,7 +695,7 @@ def _valores_de(t: str, literal: tuple[int, int, int], paso: int = 1) -> list[in
 
 
 def _paso_lineal(item: Item) -> int:
-    if item.tipo == "expresion" or item.grado != 1:
+    if item.tipo in ("expresion", "intervalo") or item.grado != 1:
         return 1
     a = sp.expand(item.expr.izquierda - item.expr.derecha).coeff(X, 1)
     return abs(int(a)) if a.is_Integer and abs(a) > 1 else 1
@@ -791,6 +824,8 @@ def _aceptable(item: Item, otro: Item) -> bool:
         return VI.aceptable(item.expr, otro.expr)
     if item.tipo == "condicionado":
         return CO.aceptable(item.expr, otro.expr, item.katex, otro.katex)
+    if item.tipo == "intervalo":
+        return IN.aceptable(item.expr, otro.expr)
     if item.tipo == "inecuacion":
         mismo_sentido = isinstance(item.valor, sp.Interval) and isinstance(otro.valor, sp.Interval) and (
             (item.valor.start == -sp.oo) == (otro.valor.start == -sp.oo) and (item.valor.end == sp.oo) == (otro.valor.end == sp.oo))
@@ -953,6 +988,13 @@ def _rangos_posibles(item: Item, elegidos, nombres: list[str], variables: dict):
         yield {n: [w + extra for w in vs] if n in suma else vs for n, vs in variables.items()}
 
 
+def _analizar_si_se_puede(texto: str) -> Item | None:
+    try:
+        return analizar(texto)
+    except NoAlgebraico:
+        return None
+
+
 def plantilla(item: Item, max_huecos: int = 3) -> Plantilla | None:
     """Hasta 3 huecos en los números del molde; ningún valor es el del libro.
     La fórmula de la respuesta la calcula SymPy y el verificador del contrato
@@ -965,6 +1007,11 @@ def plantilla(item: Item, max_huecos: int = 3) -> Plantilla | None:
         return None  # la respuesta (el parámetro) no se escribe como una fórmula sencilla
     if item.tipo == "condicionado" and (item.expr.parametros or len(item.katex.split(";\\ ")) != 3):
         return None  # con parámetro o con la condición del signo, sólo variantes concretas
+    if item.tipo == "intervalo" and (item.expr.tipo != "numero" or item.expr.letras or item.expr.nombres):
+        return None  # la app guarda la fórmula de un número: sólo máximos y mínimos
+    if item.tipo == "intervalo" and item.letras & {"a", "b", "c"} and "x" not in item.letras:
+        otro = _analizar_si_se_puede(_renombrar(item.katex, str(item.expr.variable), "x"))
+        return plantilla(otro, max_huecos) if otro is not None and otro.valor == item.valor else None
     if item.tipo == "condicionado" and item.letras & {"a", "b", "c"} and not item.letras & {"x", "y"}:
         # «a + b = 3; ab = 2»: en la plantilla las incógnitas pasan a x, y y los
         # huecos pueden llamarse {a}, {b}, {c} (la marca de la pantalla los pide).
@@ -990,7 +1037,8 @@ def plantilla(item: Item, max_huecos: int = 3) -> Plantilla | None:
                 return None  # «\frac{{n}}{b}»: la app leería la letra «{b}» como un hueco
             paso = _paso_lineal(item)
             variables = {n: _valores_de(item.katex, l, paso) for n, l in zip(nombres, elegidos)}
-            formula = _formula(item, texto, nombres[:k])
+            formula = (IN.ajustar_formula(texto, variables, _rellenar) if item.tipo == "intervalo"
+                       else _formula(item, texto, nombres[:k]))
             if formula is None:
                 continue
             formula = formula_plana(formula)
@@ -1240,6 +1288,8 @@ def cadena(piezas: list[tuple[str, str | None]], instruccion: str | None = None)
         return _cadena_vieta(item, piezas[1:])
     if item.tipo == "condicionado":
         return _cadena_condicionada(item, piezas[1:])
+    if item.tipo == "intervalo":
+        return _cadena_intervalo(item, piezas[1:])
     if item.tipo == "sistema":
         # Los pasos del libro sueltan el sistema («19x = 38», «x = 2») y no se
         # pueden comprobar uno a uno: el sistema escribe la reducción completa.
@@ -1361,6 +1411,38 @@ def _cadena_condicionada(item: Item, piezas_libro: list[tuple[str, str | None]])
     if not generados:
         return None
     motivo = ("Pasos escritos por el sistema con el producto notable que relaciona los datos"
+              + (" (los del libro no se pudieron comprobar uno a uno)" if pasos else "") + ": revisa los pasos.")
+    return Cadena(item, generados, [motivo])
+
+
+def _cadena_intervalo(item: Item, piezas_libro: list[tuple[str, str | None]]) -> Cadena | None:
+    """Pasos del libro si TODOS se cumplen y llegan al resultado; si no, los escribe el sistema."""
+    c = item.expr
+    pasos = []
+    for t, e in piezas_libro:
+        if (t or "").strip():
+            try:
+                pasos.append((IN.canonico(t), e))
+            except Exception:
+                pasos.append((t, e))
+    if pasos:
+        try:
+            for formula, _ in pasos:
+                if not validar_latex(formula).ok:
+                    raise ErrorVerificacion("paso con notación no admitida")
+                VN.comprobar_paso(c, formula, _LIM)
+            bien = VN.concluye(c, pasos[-1][0], _LIM) and verificar_cadena(
+                " \\implies ".join([item.katex] + [f for f, _ in pasos])).ok
+        except ErrorVerificacion:
+            bien = False
+        except Exception:
+            bien = False
+        if bien:
+            return Cadena(item, [(f, VI.explicacion(e)) for f, e in pasos], [])
+    generados = IN.escribir(c, item.katex)
+    if not generados:
+        return None
+    motivo = ("Pasos escritos por el sistema en la recta numérica"
               + (" (los del libro no se pudieron comprobar uno a uno)" if pasos else "") + ": revisa los pasos.")
     return Cadena(item, generados, [motivo])
 
@@ -1641,6 +1723,8 @@ def pasos_generados(item: Item) -> list[tuple[str, str]]:
         return VI.escribir(item.expr)
     if item.tipo == "condicionado":
         return CO.escribir(item.expr, item.katex)
+    if item.tipo == "intervalo":
+        return IN.escribir(item.expr, item.katex)
     if item.tipo == "expresion":
         return [(f"{item.katex} = {item.respuesta}", "Quitamos paréntesis y juntamos los términos semejantes.")]
     rel = item.expr
