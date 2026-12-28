@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { EstadoVacio } from "@/components/estudiante/encabezado-seccion";
 import { TextoMatematico } from "@/components/math";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,12 +99,11 @@ export function MetodosVista() {
         </p>
       )}
       {metodos && metodos.length === 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Todavía no hay métodos</CardTitle>
-            <CardDescription>Cuando tu profesor publique un método, lo verás aquí.</CardDescription>
-          </CardHeader>
-        </Card>
+        <EstadoVacio
+          titulo="Todavía no hay métodos"
+          mensaje="Cuando tu profesor publique un método, lo verás aquí. Mientras tanto, puedes practicar una ecuación paso a paso."
+          accion={{ href: "/estudiante/practica-guiada", texto: "Practicar paso a paso" }}
+        />
       )}
       {metodos && metodos.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2" data-testid="metodos">

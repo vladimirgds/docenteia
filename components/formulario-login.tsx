@@ -87,8 +87,14 @@ export function FormularioLogin() {
       </div>
 
       <Button type="submit" className="w-full" disabled={enviando}>
+        {/* Cada texto va en su propio <span> con `key`: el traductor del
+            navegador (Chrome «Traducir») sustituye los nodos de texto por
+            <font>, y si React intenta insertar el icono junto a un texto que
+            ya no está, la página entera cae con «insertBefore … is not a
+            child of this node». Con el <span>, React sólo cambia elementos
+            suyos y vuelve a montar el texto al cambiar de estado. */}
         {enviando && <Loader2 className="h-4 w-4 animate-spin" />}
-        {enviando ? "Entrando…" : "Entrar"}
+        <span key={enviando ? "entrando" : "entrar"}>{enviando ? "Entrando…" : "Entrar"}</span>
       </Button>
     </form>
   );

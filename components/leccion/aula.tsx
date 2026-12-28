@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   Lightbulb,
   Loader2,
@@ -19,6 +20,7 @@ import { INVITACION_A_RESPONDER, PSELight } from "@/public/pseLight.js";
 import { TTS } from "@/public/tts.js";
 import type { EstadoAvatar, EstadoControles, LSG, UIPSELight } from "@/public/pseLight";
 
+import { EncabezadoSeccion } from "@/components/estudiante/encabezado-seccion";
 import { TutorLeccion } from "@/components/leccion/tutor-leccion";
 import { PanelAnimado } from "@/components/leccion/pizarra-animada";
 import type { EstadoPedagogico } from "@/lib/leccion/sincronizacion";
@@ -1849,21 +1851,20 @@ export function Aula({
   if (!tema) {
     return (
       <div className="space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight">Lección interactiva</h1>
-          <p className="text-muted-foreground">
-            Elige un tema. El tutor te lo explicará paso a paso en la pizarra y
-            después practicarás.
-          </p>
+        <EncabezadoSeccion
+          icono={<BookOpen aria-hidden="true" />}
+          titulo="Lección interactiva"
+          descripcion="Elige un tema. El tutor te lo explicará paso a paso en la pizarra y después practicarás."
+        >
           {curso && (
             // Se dice de dónde sale la lista: son los temas de su curso, no
             // "los temas que hay". Un alumno que no ve derivadas tiene derecho
             // a saber por qué.
-            <p className="text-sm text-muted-foreground">
-              Temas publicados para tu curso: <strong>{curso}</strong>.
+            <p className="text-sm text-slate-600">
+              Temas publicados para tu curso: <strong className="text-[#1f8a39]">{curso}</strong>.
             </p>
           )}
-        </div>
+        </EncabezadoSeccion>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {temas.map((t) => {
