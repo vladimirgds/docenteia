@@ -107,7 +107,7 @@ class Hueco:
     es_argumento: bool
 
 
-_CON_ARGUMENTOS = _FRACCIONES | _TEXTO | {"sqrt", "mathbb"}
+_CON_ARGUMENTOS = _FRACCIONES | _TEXTO | {"sqrt", "mathbb", "begin", "end"}  # «\\begin{cases}» no es un hueco
 
 
 def _es_argumento_de_comando(texto: str, inicio: int) -> bool:
@@ -574,6 +574,33 @@ def validar_latex(texto: str, limites: Limites | None = None) -> InformeLatex:
     try:
         if not isinstance(texto, str) or not texto.strip():
             raise ErrorLatexMalFormado("fórmula vacía")
+        from .sistemas import es_sistema, filas
+
+        from .vieta import con_letras, tiene_raices
+
+        if tiene_raices(texto):  # x₁, x₂: se validan como letras sueltas
+            comprobar_sin_huecos(texto)
+            plano = con_letras(texto, ("u", "v"))  # type: ignore[arg-type]
+            normalizar_latex(plano, lim)
+            for enunciado in dividir_implicaciones(plano, lim):
+                for pieza in re.split(r";|\\qquad|\\quad", enunciado.texto):
+                    if pieza.strip():
+                        latex_a_plano(pieza, lim)
+            return InformeLatex(True, texto.strip())
+        from .condicionado import es_condicionado, piezas
+
+        if es_condicionado(texto):  # condiciones y lo que se pide: pieza por pieza
+            comprobar_sin_huecos(texto)
+            normalizar_latex(texto, lim)
+            for pieza in piezas(texto):
+                latex_a_plano(re.sub(r"^\(|\)$", "", pieza.strip()), lim)
+            return InformeLatex(True, texto.strip())
+        if es_sistema(texto):  # sistema 2×2: se valida fila por fila
+            comprobar_sin_huecos(texto)
+            for fila in filas(texto):
+                normalizar_latex(fila, lim)
+                latex_a_plano(fila, lim)
+            return InformeLatex(True, texto.strip())
         normalizado = normalizar_latex(texto, lim)
         comprobar_sin_huecos(texto)
         for enunciado in dividir_implicaciones(texto, lim):

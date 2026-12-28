@@ -31,6 +31,9 @@ from verificador.latex import (
     validar_locucion,
 )
 from verificador.normalizar import analizar_respuesta
+from verificador.sistemas import analizar_par, es_sistema
+from verificador.condicionado import analizar_respuesta_condicionada, es_condicionado
+from verificador.vieta import analizar_respuesta_vieta, es_vieta
 from verificador.verificar import Resultado, verificar_ejercicio, verificar_lote
 
 from .catalogo import CatalogoCNEB, clave_diagnostico
@@ -584,7 +587,10 @@ class _Validador:
                         ))
                     else:
                         self._cadena(formula, ruta_formula)
-                    contexto = self._ultimo_enunciado(formula)
+                    # Raíces de una cuadrática: cada paso se lee con la ecuación del
+                    # enunciado (un paso como «x₁ + x₂ = 3/2» no la repite).
+                    if contexto is None or not (es_vieta(contexto) or es_condicionado(contexto)):
+                        contexto = self._ultimo_enunciado(formula)
             ahora = proc.get("ahora_tu")
             if isinstance(ahora, dict):
                 ruta_ahora = ruta_clave(ruta, "ahora_tu")
@@ -735,7 +741,14 @@ class _Validador:
         if self._ya_fallo(ruta_respuesta) or not self._latex(enunciado, ruta_enunciado):
             return
         try:
-            analizar_respuesta(respuesta, "x", self.p.limites)
+            if es_sistema(enunciado):
+                analizar_par(respuesta, self.p.limites)  # sistema 2×2: par (x; y)
+            elif es_vieta(enunciado):
+                analizar_respuesta_vieta(respuesta, self.p.limites)  # número, o «a = 4»
+            elif es_condicionado(enunciado):
+                analizar_respuesta_condicionada(respuesta, self.p.limites)  # número, o «M = 5»
+            else:
+                analizar_respuesta(respuesta, "x", self.p.limites)
         except ErrorVerificacion as error:
             self.rec.error("formato_respuesta_invalido", CONTENIDO, ruta_respuesta,
                            f"la respuesta no tiene un formato admitido: {error.motivo}", origen="T1")
