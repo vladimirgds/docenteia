@@ -33,6 +33,9 @@ import { DESCRIPCION_NIVEL, ETIQUETA_NIVEL } from "@/lib/diagnostico/clasificar"
 import { rachaDeDiasConsecutivos } from "@/lib/estudiante/racha";
 import { cursoDelPerfil, describirCurso } from "@/lib/curriculo/etapas";
 import { temasDisponiblesPara } from "@/lib/leccion/disponibles";
+import { temasDesactivadosParaAlumno } from "@/lib/colegio/unidades";
+import { dondeFichasDelAlumno } from "@/lib/docente/fichas-servidor";
+import { dondeProcedimientosDelAlumno } from "@/lib/docente/procedimientos-servidor";
 import { TEMAS_LECCION, type TemaLeccion } from "@/lib/leccion/temas";
 import { Mascota } from "@/components/estudiante/mascota";
 import { CuboRecomendado, EscenaPizarra, InsigniaLogro } from "@/components/estudiante/ilustraciones";
@@ -253,11 +256,40 @@ export default async function PanelEstudiante() {
 
   // ── «Mi ruta de aprendizaje»: los temas con lección que le corresponden, con su avance.
   let temas: TemaLeccion[] = [];
+  let temasSinMotor = 0;
   try {
-    temas = (await temasDisponiblesPara(cursoDelPerfil(perfil), sesion.user.id)).temas;
+    const disponibles = await temasDisponiblesPara(cursoDelPerfil(perfil), sesion.user.id);
+    temas = disponibles.temas;
+    temasSinMotor = disponibles.sinMotor.length;
   } catch (e) {
     console.error("[panel alumno] no se pudieron cargar los temas:", e);
   }
+
+  // ── Qué secciones tienen hoy algo que abrir. Sin contenido publicado, los
+  // botones de «aprender» llevan a la Práctica guiada (que no depende del
+  // temario) y cada acceso dice qué falta, en vez de abrir una pantalla vacía.
+  const userId = sesion.user.id;
+  const contar = (p: Promise<number>) => p.catch(() => 0);
+  const desactivados = [...(await temasDesactivadosParaAlumno(userId).catch(() => new Set<string>()))];
+  const [explicaciones, metodos, aulas] = await Promise.all([
+    contar(
+      prisma.procedimiento.count({
+        where: { AND: [dondeProcedimientosDelAlumno(userId), desactivados.length ? { NOT: { nodoId: { in: desactivados } } } : {}] },
+      }),
+    ),
+    contar(prisma.fichaMetodo.count({ where: dondeFichasDelAlumno(userId) })),
+    prisma.matricula.findMany({ where: { estudianteId: userId }, select: { aulaId: true } }).catch(() => []),
+  ]);
+  const tareas = aulas.length ? await contar(prisma.tarea.count({ where: { aulaId: { in: aulas.map((a) => a.aulaId) } } })) : 0;
+  const hayLecciones = temas.length > 0 || temasSinMotor > 0;
+  const destinoAprender = hayLecciones ? "/estudiante/leccion" : "/estudiante/practica-guiada";
+  const avisoDe: Record<string, string | null> = {
+    "/estudiante/leccion": hayLecciones ? null : "Disponible cuando tu profesor publique temas",
+    "/estudiante/pizarra": explicaciones > 0 ? null : "Disponible cuando tu profesor publique explicaciones",
+    "/estudiante/practica-guiada": null,
+    "/estudiante/metodos": metodos > 0 ? null : "Disponible cuando tu profesor publique métodos",
+    "/estudiante/tareas": aulas.length === 0 ? "Únete a tu clase para recibir tareas" : tareas > 0 ? null : "Aún no tienes tareas asignadas",
+  };
   const avance = new Map<string, { aciertos: number; intentos: number }>();
   for (const p of progreso) {
     const a = avance.get(p.tema) ?? { aciertos: 0, intentos: 0 };
@@ -331,7 +363,7 @@ export default async function PanelEstudiante() {
             </p>
             <div className="flex flex-wrap items-center gap-4">
               <Button asChild size="lg" className="rounded-full px-6 font-semibold shadow-[0_10px_24px_-10px_rgba(31,138,57,0.8)]">
-                <Link href="/estudiante/leccion">
+                <Link href={destinoAprender}>
                   <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                   Continuar aprendiendo
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -350,7 +382,7 @@ export default async function PanelEstudiante() {
       {/* Las cuatro cifras. */}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Cifra
-          href="/estudiante/leccion"
+          href={destinoAprender}
           retraso={120}
           icono={<BookOpen className="h-10 w-10 fill-[#b7f0c3] text-[#1f8a39]" aria-hidden="true" />}
           valor={leccionesCompletadas}
@@ -358,7 +390,7 @@ export default async function PanelEstudiante() {
           detalle="Con el tutor en la pizarra."
         />
         <Cifra
-          href="/estudiante/leccion"
+          href={destinoAprender}
           retraso={180}
           icono={<Anillo valor={tasaAciertosGlobal} />}
           valor={<span className="sr-only">{tasaAciertosGlobal == null ? "—" : `${tasaAciertosGlobal}%`}</span>}
@@ -401,7 +433,7 @@ export default async function PanelEstudiante() {
               ))}
             </ul>
             <Button asChild size="lg" className="rounded-full px-6 font-semibold shadow-[0_10px_24px_-10px_rgba(31,138,57,0.8)]">
-              <Link href="/estudiante/pizarra">
+              <Link href={explicaciones > 0 ? "/estudiante/pizarra" : "/estudiante/practica-guiada"}>
                 <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                 Hablar con mi tutor
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -418,11 +450,18 @@ export default async function PanelEstudiante() {
         </section>
 
         <section className={`za-sube space-y-4 p-5 sm:p-6 ${tarjeta}`} style={{ animationDelay: "420ms" }}>
-          <TituloTarjeta icono={GraduationCap} tono="text-[#2ca447]" titulo="Mi ruta de aprendizaje" verTodo="/estudiante/leccion" />
+          <TituloTarjeta icono={GraduationCap} tono="text-[#2ca447]" titulo="Mi ruta de aprendizaje" verTodo={destinoAprender} />
           {ruta.length === 0 ? (
-            <p className="rounded-2xl bg-[#f3faf4] p-4 text-sm text-slate-600">
-              Todavía no hay temas publicados para tu curso. Cuando tu profesor publique uno, aparecerá aquí.
-            </p>
+            <div className="space-y-3 rounded-2xl bg-[#f3faf4] p-4 text-sm text-slate-600">
+              <p>Todavía no hay temas publicados para tu curso. Cuando tu profesor publique uno, aparecerá aquí.</p>
+              <p>Mientras tanto, puedes resolver ecuaciones paso a paso con el tutor.</p>
+              <Button asChild size="sm" className="rounded-full px-4 font-semibold">
+                <Link href="/estudiante/practica-guiada">
+                  Empezar a practicar
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2">
               {ruta.slice(0, 4).map((t) => (
@@ -494,7 +533,22 @@ export default async function PanelEstudiante() {
               </div>
             </div>
           ) : (
-            <p className="text-sm text-slate-600">Cuando tu profesor publique temas para tu curso, te recomendaremos por dónde seguir.</p>
+            <div className="flex items-center gap-4">
+              <CuboRecomendado className="h-24 w-24 shrink-0" />
+              <div className="space-y-2">
+                <p className="font-extrabold text-slate-900">Ecuaciones con el tutor</p>
+                <p className="text-sm text-slate-600">
+                  Cuando tu profesor publique temas para tu curso, te recomendaremos por dónde seguir. Hoy puedes practicar
+                  ecuaciones con ayuda paso a paso.
+                </p>
+                <Button asChild size="sm" className="rounded-full px-4 font-semibold">
+                  <Link href="/estudiante/practica-guiada">
+                    Comenzar ahora
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+            </div>
           )}
         </section>
 
@@ -556,6 +610,16 @@ export default async function PanelEstudiante() {
                     {boton}
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
+                  {avisoDe[href] ? (
+                    <p className="mt-1 text-xs text-slate-500" data-testid="aviso-actividad">
+                      {avisoDe[href]}
+                    </p>
+                  ) : (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-[#2ca447]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#2ca447]" aria-hidden="true" />
+                      Disponible ahora
+                    </p>
+                  )}
                 </div>
               </li>
             ))}
