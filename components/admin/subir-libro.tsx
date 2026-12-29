@@ -199,13 +199,23 @@ function ejemploDePlantilla(enunciado: string, variables: Record<string, number[
   };
 }
 
-function Marca({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+/**
+ * Una línea de la estructura mínima. `recomendado`: es una meta de calidad del
+ * IC (D5, advertencia), no impide importar → ⚠ en ámbar, no ✗ en rojo (Kim,
+ * 29-12-2026: «sigue marcado con ✗ pese a que el capítulo figura como válido»).
+ */
+function Marca({ ok, recomendado = false, children }: { ok: boolean; recomendado?: boolean; children: React.ReactNode }) {
+  const aviso = !ok && recomendado;
   return (
-    <li className="flex items-start gap-2">
-      <span className={cn("mt-0.5 inline-block w-4 text-center font-bold", ok ? "text-emerald-700" : "text-red-700")} aria-hidden>
-        {ok ? "✓" : "✗"}
+    <li className="flex items-start gap-2" data-marca={ok ? "ok" : aviso ? "aviso" : "error"}>
+      <span className={cn("mt-0.5 inline-block w-4 text-center font-bold",
+        ok ? "text-emerald-700" : aviso ? "text-amber-600" : "text-red-700")} aria-hidden>
+        {ok ? "✓" : aviso ? "⚠" : "✗"}
       </span>
-      <span>{children}</span>
+      <span>
+        {children}
+        {aviso && <span className="text-xs text-muted-foreground"> · recomendado por el IC; no impide importar</span>}
+      </span>
     </li>
   );
 }
@@ -406,6 +416,11 @@ export function SubirLibro() {
     ? p.ejercicios.filter((e) => e.es_plantilla && ["a", "b", "c"].every((v) => v in ((e.variables as object) ?? {}))).length
     : 0;
   const erroresValidacion = borrador?.informe?.hallazgos.filter((h) => h.severidad === "error" && h.codigo !== "revision_humana_pendiente") ?? [];
+  // El progreso dice lo mismo que el borrador: lo pendiente se cuenta en vivo,
+  // no el número del momento del armado (Kim, 29-12-2026: «15 por revisar» vs «todo revisado»).
+  const detalleArmado = borrador && erroresValidacion.length === 0
+    ? `válido · ${borrador.informe?.resumen.verificaciones_matematicas ?? 0} verificaciones con SymPy · ${pendientes === 0 ? "todo revisado" : `${pendientes} por revisar`}`
+    : null;
 
   return (
     <div className="space-y-6">
@@ -500,7 +515,8 @@ export function SubirLibro() {
                     {x.estado === "hecho" ? "✓" : x.estado === "error" ? "✗" : x.estado === "en_curso" ? "…" : "○"}
                   </span>
                   <span className={cn(x.estado === "pendiente" && "text-muted-foreground")}>{x.texto}</span>
-                  {x.detalle && <span className="text-xs text-muted-foreground">({x.detalle})</span>}
+                  {(x.id === "armar" && x.estado === "hecho" && detalleArmado ? detalleArmado : x.detalle) &&
+                    <span className="text-xs text-muted-foreground">({x.id === "armar" && x.estado === "hecho" && detalleArmado ? detalleArmado : x.detalle})</span>}
                 </li>
               ))}
             </ol>
@@ -518,14 +534,14 @@ export function SubirLibro() {
               </div>
               <ul className="grid gap-1 text-sm md:grid-cols-2" data-testid="estructura-minima">
                 <Marca ok={r.metodos >= 1}>{r.metodos} métodos, cada uno con su regla y un ejemplo verificado</Marca>
-                <Marca ok={r.procedimientos >= 3 && r.procedimientos <= 5 && r.procedimientos_con_ahora_tu === r.procedimientos}>
+                <Marca recomendado={r.procedimientos >= 1} ok={r.procedimientos >= 3 && r.procedimientos <= 5 && r.procedimientos_con_ahora_tu === r.procedimientos}>
                   {r.procedimientos} procedimientos paso a paso, todos con «Ahora tú»
                 </Marca>
-                <Marca ok={r.ejercicios >= 9 && r.ejercicios <= 12 && niveles === 3}>
+                <Marca recomendado={r.ejercicios >= 1} ok={r.ejercicios >= 9 && r.ejercicios <= 12 && niveles === 3}>
                   {r.ejercicios} ejercicios: {Object.entries(r.ejercicios_por_nivel).map(([n, c]) => `${c} ${n.toLowerCase()}`).join(", ")}
                 </Marca>
-                <Marca ok={r.ejercicios_con_3_pistas === r.ejercicios}>{r.ejercicios_con_3_pistas} de {r.ejercicios} ejercicios con 3 pistas</Marca>
-                <Marca ok={r.plantillas >= 3 && plantillasAbc >= 1}>
+                <Marca recomendado ok={r.ejercicios_con_3_pistas === r.ejercicios}>{r.ejercicios_con_3_pistas} de {r.ejercicios} ejercicios con 3 pistas</Marca>
+                <Marca recomendado ok={r.plantillas >= 3 && plantillasAbc >= 1}>
                   {r.plantillas} plantillas parametrizadas (es_plantilla: true, con {"{a}"}, {"{b}"}, {"{c}"})
                 </Marca>
                 <Marca ok={p.metadata_catalogo.es_catalogo_maestro === true && p.metadata_catalogo.institucion_id === null}>
