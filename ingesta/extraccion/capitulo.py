@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
+from contrato import limites_app as LA
 from contrato.catalogo import CatalogoCNEB
 from contrato.esquema import RAMAS
 from contrato.validar import Politica, validar_paquete
@@ -1315,6 +1316,13 @@ class _Ensamblador:
                 dicho = AL.voz_katex(AL.dividir_igualdades(formula)[-1] if item.tipo == 'expresion' else formula)
                 cierre = f"Nos queda {dicho.rstrip(', ')}."
             locucion = f"{como_oracion(expl)} {cierre}" if expl else cierre
+            if len(locucion) > LA.PASO_EXPLICA:
+                # T34: la pizarra ya muestra la expresión; leerla entera (paréntesis
+                # a paréntesis) no cabe en el paso de la app. Se dice sin leerla.
+                corto = ("El resultado es el que ves en la pizarra." if final
+                         else "Nos queda lo que ves en la pizarra.")
+                locucion = (f"{ajustar_voz(como_oracion(expl), LA.PASO_EXPLICA - len(corto) - 1)} {corto}"
+                            if expl else corto)
             titulo_paso = (tipo_oracion(expl.rstrip(".")) if expl and len(expl) <= 90 else
                            "Resultado" if final else f"Paso {k}")
             pasos.append({"orden": k, "titulo": titulo_paso[:200], "formula_katex": formula, "locucion_avatar": locucion})
@@ -1969,6 +1977,57 @@ def _compacto(texto: str) -> str:
     return re.sub(r"\s+", "", t)
 
 
+def ajustar_voz(texto: str, maximo: int) -> str:
+    """T34: un texto para leer en voz alta que quepa en `maximo` caracteres.
+    Se quitan oraciones enteras del final; si la primera ya no cabe, se corta
+    en un espacio y se cierra con punto (nunca a media palabra)."""
+    texto = texto.strip()
+    if len(texto) <= maximo:
+        return texto
+    partes = re.split(r"(?<=[.!?])\s+", texto)
+    salida = ""
+    for parte in partes:
+        candidato = f"{salida} {parte}".strip()
+        if len(candidato) > maximo:
+            break
+        salida = candidato
+    if salida:
+        return salida
+    corte = texto[: maximo - 1].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return f"{corte}."
+
+
+def ajustar_a_la_app(paquete: dict[str, Any]) -> int:
+    """T34: los textos LEÍDOS (locuciones, explicaciones, pistas) y los títulos
+    se acortan a lo que la app guarda (`contrato.limites_app`). Las fórmulas no
+    se tocan: si una no cabe, el validador la marca y el ítem se retira y se
+    repone. Devuelve cuántos textos se acortaron."""
+    hechos = 0
+
+    def ajustar(objeto: Any, clave: str, maximo: int) -> None:
+        nonlocal hechos
+        if isinstance(objeto, dict) and isinstance(objeto.get(clave), str) and len(objeto[clave].strip()) > maximo:
+            objeto[clave] = ajustar_voz(objeto[clave], maximo)
+            hechos += 1
+
+    ajustar(paquete.get("unidad"), "tema", LA.TITULO_TEMA)
+    for m in paquete.get("metodos") or []:
+        ajustar(m, "titulo", LA.TITULO_PROCEDIMIENTO)
+        ajustar(m, "explicacion_avatar", LA.DESCRIPCION_PROCEDIMIENTO)
+        ajustar(m, "locucion_avatar", LA.PASO_EXPLICA)
+    for p in paquete.get("procedimientos") or []:
+        ajustar(p, "titulo", LA.TITULO_PROCEDIMIENTO)
+        ajustar(p, "introduccion_avatar", LA.DESCRIPCION_PROCEDIMIENTO)
+        for paso in p.get("pasos") or []:
+            ajustar(paso, "locucion_avatar", LA.PASO_EXPLICA)
+        ajustar(p.get("ahora_tu"), "pista", LA.PISTA)
+    for e in paquete.get("ejercicios") or []:
+        if isinstance(e.get("pistas"), list):
+            e["pistas"] = [ajustar_voz(x, LA.PISTA) if isinstance(x, str) else x
+                           for x in e["pistas"][: LA.MAX_PISTAS_EJERCICIO]]
+    return hechos
+
+
 def _renumerar(lista: list[dict]) -> None:
     for k, item in enumerate(lista, start=1):
         item["orden"] = k
@@ -2024,6 +2083,7 @@ def armar_capitulo(
         # informa; si deja el capítulo bajo los mínimos del IC, se repone.
         niveles_iniciales = {x.get("dificultad") for x in paquete["ejercicios"]}
         for _ in range(3):
+            ajustar_a_la_app(paquete)  # T34: también lo repuesto en la pasada anterior
             resultado = validar_paquete(paquete, catalogo, p).a_dict()
             malos: dict[str, set[int]] = {}
             for h in resultado["hallazgos"]:
@@ -2054,7 +2114,10 @@ def armar_capitulo(
                     e.reponer_ejercicios(lista, [n for n in NIVELES if n in niveles_iniciales])
                 _renumerar(lista)
         else:
+            ajustar_a_la_app(paquete)
             informe = validar_paquete(paquete, catalogo, p).a_dict()
+    else:
+        ajustar_a_la_app(paquete)
 
     revision = []
     if isinstance(unidad.get("revision_humana"), dict):
