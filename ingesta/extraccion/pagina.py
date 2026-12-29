@@ -32,10 +32,27 @@ TIPOS_BLOQUE = ("titulo", "introduccion", "definicion", "regla", "ejemplo_resuel
 DESCARTES = ("anecdota", "personaje", "logotipo", "foto_decorativa", "publicidad", "otro")
 NIVELES = ("Básico", "Intermedio", "Avanzado")
 
-MAX_BLOQUES = 40
+# T34: 40 bloques se quedaban cortos en una página densa leída por Gemini (que
+# parte cada ejemplo en varios bloques): lo que sobraba —el final de la página,
+# a menudo los ejemplos más completos— se perdía sin más. 120 sigue acotado.
+MAX_BLOQUES = 120
 MAX_TEXTO = 1500
 MAX_KATEX = 500
-MAX_PASOS = 10
+MAX_PASOS = 12  # = MAX_PASOS de la app (lib/docente/procedimientos.ts)
+
+#: T34: nombres de tipo que Gemini usa a veces en lugar de los del contrato.
+#: Antes el bloque se descartaba entero; ahora se reconoce.
+SINONIMOS_TIPO = {
+    "ejercicio_resuelto": "ejemplo_resuelto", "ejemplo": "ejemplo_resuelto",
+    "problema_resuelto": "ejemplo_resuelto", "ejemplos_resueltos": "ejemplo_resuelto",
+    "ejercicios": "ejercicio", "ejercicio_propuesto": "ejercicio", "actividad": "ejercicio",
+    "problema": "problema_verbal", "problema_propuesto": "problema_verbal",
+    "propiedad": "regla", "formula": "regla", "teorema": "regla", "ley": "regla", "propiedades": "regla",
+    "concepto": "definicion",
+    "subtitulo": "titulo", "encabezado": "titulo",
+    "texto": "introduccion", "parrafo": "introduccion", "nota": "introduccion", "explicacion": "introduccion",
+}
+_TILDES = str.maketrans("áéíóúü", "aeiouu")
 
 INSTRUCCIONES = f"""Eres un editor de matemáticas para Secundaria (Perú, CNEB). Recibes UNA página de un libro escolar como imagen.
 Devuelve SOLO un objeto JSON con esta forma exacta:
@@ -86,9 +103,30 @@ class PaginaNoValida(ValueError):
     """La respuesta del modelo no es un JSON de página utilizable."""
 
 
-def _texto(valor: Any, maximo: int) -> str | None:
+def _tipo(valor: Any) -> str | None:
+    if not isinstance(valor, str):
+        return None
+    clave = valor.strip().lower().translate(_TILDES).replace(" ", "_").replace("-", "_")
+    return clave if clave in TIPOS_BLOQUE else SINONIMOS_TIPO.get(clave)
+
+
+def _paso(p: Any) -> dict:
+    """Un paso de ejemplo resuelto. T34: acepta un paso escrito como texto suelto
+    y los nombres de campo que Gemini usa a veces (`formula`, `latex`…)."""
+    if isinstance(p, str):
+        return {"katex": _texto(p, MAX_KATEX), "explicacion": None}
+    if not isinstance(p, dict):
+        raise TypeError
+    katex = next((p[k] for k in ("katex", "formula", "latex", "expresion") if p.get(k) is not None), None)
+    expl = next((p[k] for k in ("explicacion", "explicación", "texto", "descripcion") if p.get(k) is not None), None)
+    return {"katex": _texto(katex, MAX_KATEX), "explicacion": _texto(expl, MAX_TEXTO)}
+
+
+def _texto(valor: Any, maximo: int, numero: bool = False) -> str | None:
     if valor is None:
         return None
+    if numero and isinstance(valor, (int, float)) and not isinstance(valor, bool):
+        valor = str(valor)  # T34: «respuesta»: 12 (número) en lugar de "12"; sólo en matemática
     if not isinstance(valor, str):
         raise TypeError
     valor = valor.strip()
@@ -127,15 +165,16 @@ def validar_pagina(texto: str, pagina: int) -> tuple[dict, list[str]]:
     bloques = []
     for i, b in enumerate(bloques_crudos):
         donde = f"bloques[{i}]"
-        if not isinstance(b, dict) or b.get("tipo") not in TIPOS_BLOQUE:
+        tipo = _tipo(b.get("tipo")) if isinstance(b, dict) else None
+        if tipo is None:
             avisos.append(f"{donde}: tipo de bloque no válido, se descarta")
             continue
         try:
             limpio = {
-                "tipo": b["tipo"],
+                "tipo": tipo,
                 "texto": _texto(b.get("texto"), MAX_TEXTO),
-                "katex": _texto(b.get("katex"), MAX_KATEX),
-                "respuesta": _texto(b.get("respuesta"), MAX_KATEX),
+                "katex": _texto(b.get("katex"), MAX_KATEX, numero=True),
+                "respuesta": _texto(b.get("respuesta"), MAX_KATEX, numero=True),
                 "nivel": b.get("nivel") if b.get("nivel") in NIVELES else None,
                 "parafraseado": b.get("parafraseado") is True,
                 "alternativas_omitidas": b.get("alternativas_omitidas") is True,
@@ -143,12 +182,14 @@ def validar_pagina(texto: str, pagina: int) -> tuple[dict, list[str]]:
                 "grafico": None,
             }
             pasos = b.get("pasos") or []
-            if not isinstance(pasos, list) or len(pasos) > MAX_PASOS:
-                raise ValueError
-            for p in pasos:
-                if not isinstance(p, dict):
-                    raise TypeError
-                limpio["pasos"].append({"katex": _texto(p.get("katex"), MAX_KATEX), "explicacion": _texto(p.get("explicacion"), MAX_TEXTO)})
+            if not isinstance(pasos, list):
+                raise TypeError
+            if len(pasos) > MAX_PASOS:
+                # T34: se conserva el bloque (enunciado y respuesta); los pasos los
+                # escribe el sistema, como en un capítulo sin ejemplos resueltos.
+                avisos.append(f"{donde}: más de {MAX_PASOS} pasos; se conserva el ejemplo sin sus pasos")
+                pasos = []
+            limpio["pasos"] = [x for x in (_paso(p) for p in pasos) if x["katex"] or x["explicacion"]]
         except (TypeError, ValueError):
             avisos.append(f"{donde}: campos con tipo o longitud no válidos, se descarta")
             continue

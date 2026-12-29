@@ -52,6 +52,7 @@ from .hallazgos import (
     ruta_indice,
     valor_seguro,
 )
+from .limites_app import comprobar_limites_app
 from .svg import problemas_svg
 
 MAX_BYTES_PAQUETE = 2 * 1024 * 1024
@@ -886,6 +887,7 @@ def validar_paquete(
                 if lista is not None:
                     metodo(lista)
             v.revision_humana(paquete)
+            comprobar_limites_app(paquete, v.rec)  # T34: lo que la app no podría guardar
             estadisticas = v.ejecutar_tareas()
     except RecursionError:
         v.rec.error("limite_excedido", CONTRATO, "$", "anidamiento excesivo")
