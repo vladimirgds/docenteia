@@ -1266,12 +1266,14 @@ class _Ensamblador:
         except AL.NoAlgebraico:
             return None
 
-    def cadenas_generadas(self, banco: list[_Ejercicio], cuantas: int) -> list[tuple]:
+    def cadenas_generadas(self, banco: list[_Ejercicio], cuantas: int,
+                          vistos: set[str] | None = None) -> list[tuple]:
         """Capítulo con pocos ejemplos resueltos: el procedimiento lo escribe el
-        sistema sobre una VARIANTE de un ejercicio del libro (pasos estándar)."""
+        sistema sobre una VARIANTE de un ejercicio del libro (pasos estándar).
+        `vistos` (se actualiza) evita repetir una variante ya usada."""
         salida: list[tuple] = []
-        vistos: set[str] = set()
-        for c, desplazamiento in [(c, d) for d in (4, 5, 6) for c in banco]:
+        vistos = set() if vistos is None else vistos
+        for c, desplazamiento in [(c, d) for d in (4, 5, 6, 7, 8, 9) for c in banco]:
             if len(salida) >= cuantas:
                 break
             if c.algebra is None:
@@ -1397,9 +1399,26 @@ class _Ensamblador:
         usados_en_ahora: set[str] = set()
         procedimientos: list[dict] = []
         titulos: dict[str, int] = {}
+        generadas_vistas: set[str] = set()
         if len(elegidas) < MIN_PROCEDIMIENTOS:
-            elegidas = list(elegidas) + self.cadenas_generadas(banco, MIN_PROCEDIMIENTOS - len(elegidas))
-        for b, pasos, motivos in elegidas:
+            elegidas = list(elegidas) + self.cadenas_generadas(banco, MIN_PROCEDIMIENTOS - len(elegidas),
+                                                               generadas_vistas)
+        # Un procedimiento elegido aún puede caer (p. ej. sin «Ahora tú»): se
+        # rellena DESPUÉS de armarlos, hasta el mínimo de 3 (IC), si se puede.
+        self._estado_procedimientos = {"banco": banco, "capacidad": capacidad, "usados": usados_en_ahora,
+                                       "titulos": titulos, "vistas": generadas_vistas}
+        cola = list(elegidas)
+        rondas = 0
+        while True:
+            if not cola:
+                faltan = MIN_PROCEDIMIENTOS - len(procedimientos)
+                if faltan <= 0 or rondas >= 3:
+                    break
+                rondas += 1
+                cola = self.cadenas_generadas(banco, faltan, generadas_vistas)
+                if not cola:
+                    break
+            b, pasos, motivos = cola.pop(0)
             if isinstance(pasos, AL.Cadena):
                 proc = self.procedimiento_algebra(b, pasos, capacidad, usados_en_ahora, titulos)
                 if proc is not None:
@@ -1473,6 +1492,29 @@ class _Ensamblador:
                 proc["revision_humana"] = {"pendiente": True, "motivos": motivos}
             procedimientos.append(proc)
         return procedimientos
+
+    def reponer_procedimientos(self, procedimientos: list[dict]) -> int:
+        """El validador retiró procedimientos y quedan menos de 3 (IC): se
+        reponen con procedimientos escritos por el sistema sobre variantes
+        (pasos estándar, revisión humana pendiente). Devuelve cuántos añadió."""
+        est = getattr(self, "_estado_procedimientos", None)
+        if not est:
+            return 0
+        añadidos = 0
+        for _ in range(3):
+            faltan = MIN_PROCEDIMIENTOS - len(procedimientos)
+            if faltan <= 0:
+                break
+            cola = self.cadenas_generadas(est["banco"], faltan, est["vistas"])
+            if not cola:
+                break
+            for b, cad, _motivos in cola:
+                proc = self.procedimiento_algebra(b, cad, est["capacidad"], est["usados"], est["titulos"])
+                if proc is not None:
+                    proc["orden"] = len(procedimientos) + 1
+                    procedimientos.append(proc)
+                    añadidos += 1
+        return añadidos
 
     # ── ejercicios ──
 
@@ -1823,57 +1865,96 @@ class _Ensamblador:
         elegidos.sort(key=lambda g: (g.plantilla is not None, NIVELES.index(g.dificultad)))
         lista: list[dict] = []
         for g in elegidos:
-            c = g.molde
-            nivel = g.dificultad
-            origen = ("Ejercicio propio del sistema, derivado de la definición del capítulo (el libro no trae "
-                      "suficientes ejercicios que se puedan calcular): " if c.propio else
-                      f"Generado a partir de un ejercicio del libro (pág. {c.pagina}), que sólo sirvió de molde: "
-                      if c.pagina else "Generado a partir de un ejemplo del libro, que sólo sirvió de molde: ")
-            motivos = [m for m in c.motivos if not m.startswith(("Se corrigió", "Enunciado parafraseado", "La respuesta impresa"))]
-            if c.grafico:
-                motivos.append("El ejercicio del libro tenía un gráfico: añade uno con los nuevos números si hace falta.")
-            if g.plantilla is not None:
-                p = g.plantilla
-                lista.append({
-                    "orden": len(lista) + 1,
-                    "dificultad": nivel,
-                    "capacidad_asociada": capacidad,
-                    "es_plantilla": True,
-                    "enunciado_katex": p.enunciado,
-                    "grafico_svg": None,
-                    "variables": p.variables,
-                    "formula_respuesta": p.formula,
-                    "verificado_sympy": True,
-                    "pistas": (EC.pistas(c.ecuacion) if c.ecuacion is not None else
-                               AL.pistas(c.algebra) if c.algebra is not None else list(PISTAS_PLANTILLA)),
-                    "formula_katex": p.enunciado,
-                    "locucion_avatar": ("Resuelve la ecuación de la pizarra con los números que te tocaron."
-                                        if c.ecuacion is not None else
-                                        _locucion_plantilla(c.algebra) if c.algebra is not None else
-                                        "Calcula la expresión de la pizarra con los números que te tocaron."),
-                    "revision_humana": {"pendiente": True, "motivos": [
-                        origen + "revisa los valores de " + ", ".join("{" + n + "}" for n in p.variables)
-                        + " (ninguno es el del libro) y la clave."] + motivos},
-                })
-                continue
-            lista.append({
-                "orden": len(lista) + 1,
+            lista.append(self.ejercicio_dict(g, capacidad, len(lista) + 1))
+        todos = candidatos + propios
+        self._estado_ejercicios = {
+            "moldes": [c for c in todos if c.algebra is not None or c.ecuacion is not None or c.nodo is not None],
+            "capacidad": capacidad,
+            "vistos": {_compacto(g.enunciado) for g in elegidos} | {_compacto(c.katex) for c in todos},
+        }
+        return lista, todos
+
+    def reponer_ejercicios(self, lista: list[dict], niveles: list[str]) -> int:
+        """El validador retiró ejercicios y el banco quedó bajo el mínimo (9) o
+        sin alguno de los tres niveles: se reponen variantes concretas nuevas
+        (moldes del libro o propios, revisión humana pendiente), primero del
+        nivel retirado. Devuelve cuántas añadió."""
+        est = getattr(self, "_estado_ejercicios", None)
+        if not est:
+            return 0
+
+        def falta() -> list[str]:
+            hay = {e.get("dificultad") for e in lista}
+            sin_nivel = [n for n in niveles if n not in hay]
+            if sin_nivel:
+                return sin_nivel
+            return list(niveles) if len(lista) < EJERCICIOS_FIJOS else []
+        añadidos = 0
+        for desplazamiento in range(7, 13):
+            for c in sorted(est["moldes"], key=lambda c: c.dificultad not in falta()):
+                pedidos = falta()
+                if not pedidos:
+                    return añadidos
+                if c.dificultad not in pedidos:
+                    continue
+                g = self.otra_variante(c, desplazamiento)
+                if g is None or _compacto(g.enunciado) in est["vistos"]:
+                    continue
+                est["vistos"].add(_compacto(g.enunciado))
+                lista.append(self.ejercicio_dict(g, est["capacidad"], len(lista) + 1))
+                añadidos += 1
+        return añadidos
+
+    def ejercicio_dict(self, g: _Generado, capacidad: str, orden: int) -> dict:
+        c = g.molde
+        nivel = g.dificultad
+        origen = ("Ejercicio propio del sistema, derivado de la definición del capítulo (el libro no trae "
+                  "suficientes ejercicios que se puedan calcular): " if c.propio else
+                  f"Generado a partir de un ejercicio del libro (pág. {c.pagina}), que sólo sirvió de molde: "
+                  if c.pagina else "Generado a partir de un ejemplo del libro, que sólo sirvió de molde: ")
+        motivos = [m for m in c.motivos if not m.startswith(("Se corrigió", "Enunciado parafraseado", "La respuesta impresa"))]
+        if c.grafico:
+            motivos.append("El ejercicio del libro tenía un gráfico: añade uno con los nuevos números si hace falta.")
+        if g.plantilla is not None:
+            p = g.plantilla
+            return {
+                "orden": orden,
                 "dificultad": nivel,
                 "capacidad_asociada": capacidad,
-                "es_plantilla": False,
-                "enunciado_katex": g.enunciado,
+                "es_plantilla": True,
+                "enunciado_katex": p.enunciado,
                 "grafico_svg": None,
-                "respuesta_correcta": g.respuesta,
+                "variables": p.variables,
+                "formula_respuesta": p.formula,
                 "verificado_sympy": True,
-                "pistas": (EC.pistas(g.ecuacion) if g.ecuacion is not None else
-                           AL.pistas(g.algebra) if g.algebra is not None else pistas_aritmeticas(g.nodo)),
-                "formula_katex": g.enunciado,
-                "locucion_avatar": (f"Resuelve: {EC.voz(g.ecuacion)}." if g.ecuacion is not None else
-                                    AL.locucion(g.algebra) if g.algebra is not None else _voz_ejercicio(g.nodo)),
+                "pistas": (EC.pistas(c.ecuacion) if c.ecuacion is not None else
+                           AL.pistas(c.algebra) if c.algebra is not None else list(PISTAS_PLANTILLA)),
+                "formula_katex": p.enunciado,
+                "locucion_avatar": ("Resuelve la ecuación de la pizarra con los números que te tocaron."
+                                    if c.ecuacion is not None else
+                                    _locucion_plantilla(c.algebra) if c.algebra is not None else
+                                    "Calcula la expresión de la pizarra con los números que te tocaron."),
                 "revision_humana": {"pendiente": True, "motivos": [
-                    origen + "esta variante usa otros números; revisa la clave."] + motivos},
-            })
-        return lista, candidatos + propios
+                    origen + "revisa los valores de " + ", ".join("{" + n + "}" for n in p.variables)
+                    + " (ninguno es el del libro) y la clave."] + motivos},
+            }
+        return {
+            "orden": orden,
+            "dificultad": nivel,
+            "capacidad_asociada": capacidad,
+            "es_plantilla": False,
+            "enunciado_katex": g.enunciado,
+            "grafico_svg": None,
+            "respuesta_correcta": g.respuesta,
+            "verificado_sympy": True,
+            "pistas": (EC.pistas(g.ecuacion) if g.ecuacion is not None else
+                       AL.pistas(g.algebra) if g.algebra is not None else pistas_aritmeticas(g.nodo)),
+            "formula_katex": g.enunciado,
+            "locucion_avatar": (f"Resuelve: {EC.voz(g.ecuacion)}." if g.ecuacion is not None else
+                                AL.locucion(g.algebra) if g.algebra is not None else _voz_ejercicio(g.nodo)),
+            "revision_humana": {"pendiente": True, "motivos": [
+                origen + "esta variante usa otros números; revisa la clave."] + motivos},
+        }
 
 
 def _fracciones_reducidas(katex: str) -> bool:
@@ -1939,8 +2020,10 @@ def armar_capitulo(
     informe = None
     if validar:
         p = politica or Politica()
-        # Dos pasadas: lo que no supera la validación (SymPy/KaTeX) se retira y se informa.
-        for _ in range(2):
+        # Pasadas: lo que no supera la validación (SymPy/KaTeX) se retira y se
+        # informa; si deja el capítulo bajo los mínimos del IC, se repone.
+        niveles_iniciales = {x.get("dificultad") for x in paquete["ejercicios"]}
+        for _ in range(3):
             resultado = validar_paquete(paquete, catalogo, p).a_dict()
             malos: dict[str, set[int]] = {}
             for h in resultado["hallazgos"]:
@@ -1964,6 +2047,11 @@ def armar_capitulo(
                                 f"retirado por el validador: {motivo}",
                                 str(item.get("titulo") or item.get("enunciado_katex") or "") if isinstance(item, dict) else None)
                     del lista[i]
+                if clave == "procedimientos":
+                    # Lo retirado se repone (si se puede) y se valida en la pasada siguiente.
+                    e.reponer_procedimientos(lista)
+                elif clave == "ejercicios":
+                    e.reponer_ejercicios(lista, [n for n in NIVELES if n in niveles_iniciales])
                 _renumerar(lista)
         else:
             informe = validar_paquete(paquete, catalogo, p).a_dict()
