@@ -47,7 +47,7 @@ from .latex import (
     validar_locucion,
 )
 from .sistemas import Sistema, analizar_par, analizar_sistema, cumple, es_sistema, formatear_par
-from . import condicionado, intervalo, vieta
+from . import condicionado, intervalo, relaciones, vieta
 from .normalizar import (
     Relacion,
     analizar_enunciado,
@@ -117,6 +117,8 @@ def _solucion(enunciado: object, variable: str, lim: Limites) -> sp.Expr | sp.Se
 
 
 def _comprobar(enunciado: object, respuesta: object, variable: str, lim: Limites) -> tuple[bool, str]:
+    if relaciones.es_relacion(enunciado):  # producto cartesiano, relaciones, igualdad de pares
+        return relaciones.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
     if intervalo.es_intervalo(enunciado):  # «-2 < x \le 7», «A = …; A \cup B», «x \in S; 5x + 3»
         return intervalo.comprobar(enunciado, respuesta, lim)  # type: ignore[arg-type]
     if vieta.es_vieta(enunciado):  # suma, producto… de las raíces, o el parámetro
@@ -432,6 +434,8 @@ def verificar_cadena(formula: object, variable: str = "x", limites: Limites | No
     except ErrorVerificacion as error:
         return _fallo_por(error)
 
+    if enunciados and relaciones.es_relacion(enunciados[0].texto):
+        return _cadena_vieta([e.texto for e in enunciados], lim, relaciones)
     if enunciados and any(intervalo.es_intervalo(e.texto) for e in enunciados) and not vieta.es_vieta(enunciados[0].texto) \
             and not condicionado.es_condicionado(enunciados[0].texto):
         textos = [e.texto for e in enunciados]
@@ -509,6 +513,7 @@ def _cadena_vieta(textos: list[str], lim: Limites, modulo: Any = vieta) -> Resul
     con ese enunciado. `modulo`: `vieta` (raíces) o `condicionado` (valor numérico)."""
     try:
         contexto = (modulo.analizar_vieta(textos[0], lim) if modulo is vieta else
+                    modulo.analizar_relacional(textos[0], lim) if modulo is relaciones else
                     modulo.analizar_intervalo(textos[0], lim) if modulo is intervalo else
                     modulo.analizar_condicionado(textos[0], lim))
     except ErrorVerificacion as error:

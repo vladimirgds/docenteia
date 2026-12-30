@@ -196,7 +196,11 @@ def validar_pagina(texto: str, pagina: int) -> tuple[dict, list[str]]:
         if not (limpio["texto"] or limpio["katex"]):
             avisos.append(f"{donde}: bloque vacío, se descarta")
             continue
-        if limpio["pasos"] and limpio["tipo"] != "ejemplo_resuelto":
+        if limpio["pasos"] and limpio["tipo"] in ("ejercicio", "problema_verbal"):
+            # T35: un ejercicio que trae su resolución es un ejemplo resuelto
+            # (gemini-2.5-flash-lite los marca «ejercicio»; antes se perdían los pasos).
+            limpio["tipo"] = "ejemplo_resuelto"
+        elif limpio["pasos"] and limpio["tipo"] != "ejemplo_resuelto":
             avisos.append(f"{donde}: «pasos» sólo en ejemplo_resuelto; se ignoran")
             limpio["pasos"] = []
         grafico = b.get("grafico")
