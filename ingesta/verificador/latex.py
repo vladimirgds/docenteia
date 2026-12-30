@@ -576,6 +576,14 @@ def validar_latex(texto: str, limites: Limites | None = None) -> InformeLatex:
             raise ErrorLatexMalFormado("fórmula vacía")
         from .sistemas import es_sistema, filas
 
+        from .relaciones import es_relacion, validar_notacion
+
+        if es_relacion(texto):  # conjuntos, relaciones y pares: pieza por pieza
+            comprobar_sin_huecos(texto)
+            for enunciado in dividir_implicaciones(texto, lim):
+                if es_relacion(enunciado.texto):
+                    validar_notacion(enunciado.texto, lambda t: latex_a_plano(t, lim))
+            return InformeLatex(True, texto.strip())
         from .intervalo import es_intervalo, validar_piezas
 
         if es_intervalo(texto):  # intervalos, ∈, ∪, ∩, \max: pieza por pieza

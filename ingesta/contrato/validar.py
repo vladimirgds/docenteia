@@ -35,6 +35,7 @@ from verificador.sistemas import analizar_par, es_sistema
 from verificador.condicionado import analizar_respuesta_condicionada, es_condicionado
 from verificador.intervalo import analizar_respuesta_intervalo, es_intervalo
 from verificador.vieta import analizar_respuesta_vieta, es_vieta
+from verificador.relaciones import es_relacion
 from verificador.verificar import Resultado, verificar_ejercicio, verificar_lote
 
 from .catalogo import CatalogoCNEB, clave_diagnostico
@@ -591,7 +592,8 @@ class _Validador:
                         self._cadena(formula, ruta_formula)
                     # Raíces de una cuadrática: cada paso se lee con la ecuación del
                     # enunciado (un paso como «x₁ + x₂ = 3/2» no la repite).
-                    if contexto is None or not (es_vieta(contexto) or es_condicionado(contexto) or es_intervalo(contexto)):
+                    if contexto is None or not (es_vieta(contexto) or es_condicionado(contexto) or es_intervalo(contexto)
+                                                or es_relacion(contexto)):
                         contexto = self._ultimo_enunciado(formula)
             ahora = proc.get("ahora_tu")
             if isinstance(ahora, dict):
@@ -743,7 +745,9 @@ class _Validador:
         if self._ya_fallo(ruta_respuesta) or not self._latex(enunciado, ruta_enunciado):
             return
         try:
-            if es_sistema(enunciado):
+            if es_relacion(enunciado):
+                analizar_respuesta_condicionada(respuesta, self.p.limites)  # número, o «n(R) = 4»
+            elif es_sistema(enunciado):
                 analizar_par(respuesta, self.p.limites)  # sistema 2×2: par (x; y)
             elif es_intervalo(enunciado):
                 analizar_respuesta_intervalo(respuesta, self.p.limites)  # intervalo, unión o número

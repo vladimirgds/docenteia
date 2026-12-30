@@ -45,6 +45,7 @@ from graficos import EspecificacionNoValida, generar
 from . import algebra as AL
 from . import aritmetica as A
 from . import ecuaciones as EC
+from . import relaciones as RE
 from .rescate import rescatar
 from .saneo import como_oracion, oraciones, sanear_katex, sanear_voz, tipo_oracion
 
@@ -2062,10 +2063,15 @@ def armar_capitulo(
     unidad_previa = e.unidad(bloques, 0, 0, 0)
     capacidad = e.capacidad(unidad_previa["capacidades_minedu"]) or "Capacidad por definir"
 
-    ejercicios, candidatos = e.ejercicios(bloques, capacidad)
-    banco = [c for c in candidatos]
-    metodos = e.metodos(bloques)
-    procedimientos = e.procedimientos(bloques, capacidad, banco)
+    if RE.es_capitulo(bloques, datos.tema):
+        # T36: producto cartesiano y relaciones. Las respuestas del libro son listas
+        # de pares y diagramas; el capítulo se arma desde sus definiciones.
+        metodos, procedimientos, ejercicios = RE.armar(bloques, capacidad)
+    else:
+        ejercicios, candidatos = e.ejercicios(bloques, capacidad)
+        banco = [c for c in candidatos]
+        metodos = e.metodos(bloques)
+        procedimientos = e.procedimientos(bloques, capacidad, banco)
     unidad = e.unidad(bloques, len(metodos), len(procedimientos), len(ejercicios))
 
     grado = re.match(r"^(\d)", datos.grado)
