@@ -45,6 +45,7 @@ from graficos import EspecificacionNoValida, generar
 from . import algebra as AL
 from . import aritmetica as A
 from . import ecuaciones as EC
+from .rescate import rescatar
 from .saneo import como_oracion, oraciones, sanear_katex, sanear_voz, tipo_oracion
 
 VERSION_ENSAMBLADO = "capitulo-v1"
@@ -156,9 +157,13 @@ def _bloques(paginas: list[dict]) -> list[_Bloque]:
                 if trozos:
                     katex = " ; ".join(trozos)
                     texto = _RE_MATEMATICA_EN_LINEA.sub(lambda m: m.group(1), texto).replace("$", "")
+            pasos = [p for p in (b.get("pasos") or []) if isinstance(p, dict)]
+            # T35: matemática en el texto con símbolos Unicode, expresión de partida
+            # como primer paso, frases en el campo de la fórmula (gemini-2.5-flash-lite).
+            texto, katex, pasos = rescatar(b.get("tipo", ""), texto, katex, pasos)
             salida.append(_Bloque(
                 numero, b.get("tipo", ""), texto, katex,
-                [p for p in (b.get("pasos") or []) if isinstance(p, dict)],
+                pasos,
                 b.get("respuesta"), b.get("parafraseado") is True, b.get("alternativas_omitidas") is True,
                 b.get("grafico") if isinstance(b.get("grafico"), dict) else None,
             ))
@@ -531,7 +536,10 @@ def _titulo_aceptable(titulo: str) -> bool:
     """Al menos dos palabras de verdad, sin cortes a media frase y sin ser una
     condición («Si se tiene…» no es un título)."""
     return (len(re.findall(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}", titulo)) >= 2 and not titulo.endswith("…")
-            and not re.match(r"^(si|cuando|dado|dados|sea|sean)\b", titulo, re.IGNORECASE))
+            and not re.match(r"^(si|cuando|dado|dados|sea|sean)\b", titulo, re.IGNORECASE)
+            # T35: el comienzo de una definición no nombra nada («Se denomina así»).
+            and not re.match(r"^(se (denomina|llama|define|aplica)|es aquel|son aquell|es el\b|es la\b|consiste)",
+                             titulo, re.IGNORECASE))
 
 
 def _numeros_mencionados(texto: str) -> set[int]:
@@ -983,7 +991,7 @@ class _Ensamblador:
         formula_ejemplo = f"{ejemplo.katex} \\implies x \\in {ejemplo.respuesta}"
         if not AL.verificar_cadena(formula_ejemplo).ok:
             return None
-        texto = sanear_voz(_RE_VINETA.sub("", (regla.texto or "").strip()))
+        texto = sanear_voz(_RE_VINETA.sub("", (regla.texto or "").strip())) or ""  # T35: regla sólo con fórmula
         titulo = re.split(r"[:.;]", texto)[0].strip() or "Intervalo"
         titulo = re.sub(r",?\s*si\s+x\b.*$", "", titulo).strip() or "Intervalo"
         # «desde a, incluyendo a»: la «a» final se lee como preposición → «desde a (incluido)».

@@ -420,4 +420,9 @@ def test_mencionar_expresiones_algebraicas_no_hace_un_capitulo_de_teoria():
         bloque("ejercicio", "Si p + q = 4 y pq = 1, halla p^2 + q^2."),
     ]}]
     b = armar_capitulo(paginas, DatosCapitulo(numero=10), cargar_catalogo(CATALOGO), POLITICA)
-    assert b.paquete["metodos"] == [] and b.paquete["ejercicios"] == []
+    # Ningún método ni ejercicio de la teoría del término algebraico (coeficiente
+    # por parte variable, «Ejercicio propio del sistema»). T35: el ejercicio con la
+    # fórmula en el texto ya se lee, y da un método de valor numérico verificado.
+    assert not any("\\cdot" in m["formula_katex"] and "\\implies" not in m["formula_katex"] for m in b.paquete["metodos"])
+    assert all("\\implies" in m["formula_katex"] for m in b.paquete["metodos"])
+    assert not any("propio" in str(e.get("revision_humana")) for e in b.paquete["ejercicios"])

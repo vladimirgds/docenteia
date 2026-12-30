@@ -116,10 +116,11 @@ def test_pagina_descarta_lo_que_no_encaja():
     assert contenido["pagina"] == 3 and contenido["tipo_pagina"] == "otro" and contenido["descartado"] == ["anecdota"]
     textos = [b["texto"] for b in contenido["bloques"]]
     assert textos == ["Con pasos indebidos.", "Gráfico bueno.", "Gráfico malo.", "SVG crudo."]
-    assert contenido["bloques"][0]["pasos"] == []
+    # T35: un «ejercicio» que trae pasos es un ejemplo resuelto (antes se ignoraban los pasos).
+    assert contenido["bloques"][0]["tipo"] == "ejemplo_resuelto" and contenido["bloques"][0]["pasos"] == [{"katex": "x=1", "explicacion": None}]
     assert contenido["bloques"][1]["grafico"] == {"tipo": "recta_numerica", "min": 0, "max": 5}
     assert contenido["bloques"][2]["grafico"] is None and contenido["bloques"][3]["grafico"] is None
-    assert len(avisos) >= 8
+    assert len(avisos) >= 7
     assert not any("<script" in a or "aaaa" in a for a in avisos)  # los avisos no copian contenido
 
 
