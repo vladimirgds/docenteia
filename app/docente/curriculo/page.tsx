@@ -8,9 +8,11 @@ import {
   type MateriaVista,
   type TemaVista,
 } from "@/components/docente/gestor-curriculo";
+import { superponerGuiones } from "@/lib/docente/copia-escritura";
 import { prisma } from "@/lib/prisma";
+import { SIN_USO, usoDeTemas } from "@/lib/docente/uso-contenido";
 import { puedeEditarCurriculo } from "@/lib/rbac";
-import { SELECCION_TEMA } from "@/lib/docente/temas";
+import { autorizacionDeSesion, seleccionTema } from "@/lib/docente/bancos";
 import type { Estado } from "@/lib/docente/curriculo";
 
 export const metadata: Metadata = { title: "Currículo · Panel docente" };
@@ -39,11 +41,21 @@ export default async function PaginaCurriculo() {
       include: { _count: { select: { temas: true } } },
     }),
     prisma.nodoConocimiento.findMany({
+      // Bloque E (T22): el guion adaptado por un colegio no es un tema más.
+      where: { origenMaestroId: null },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
-      select: SELECCION_TEMA,
+      // El recuento de ejercicios no cuenta los bancos privados ajenos.
+      select: seleccionTema(autorizacionDeSesion(sesion?.user)),
       take: 500,
     }),
   ]);
+
+  // Bloque E (T22): el guion que adaptó el colegio de quien mira.
+  const colegio = sesion?.user?.rol !== "SUPERADMIN" ? (sesion?.user?.institucionId ?? null) : null;
+  const guiones = new Map((await superponerGuiones(temas, colegio ? [colegio] : [])).map((t) => [t.id, t]));
+
+  // Ronda 6: con actividad de alumnos o tareas, la pantalla ofrece «Archivar» en vez de «Eliminar».
+  const uso = await usoDeTemas(temas.map((t) => t.id));
 
   const materiasVista: MateriaVista[] = materias.map((m) => ({
     id: m.id,
@@ -59,8 +71,9 @@ export default async function PaginaCurriculo() {
   const temasVista: TemaVista[] = temas.map((t) => ({
     id: t.id,
     clave: t.clave,
-    titulo: t.titulo,
-    descripcion: t.descripcion,
+    titulo: guiones.get(t.id)?.titulo ?? t.titulo,
+    descripcion: guiones.get(t.id)?.descripcion ?? t.descripcion,
+    guionColegio: guiones.get(t.id)?.guionColegio ?? null,
     motor: t.motor,
     nivel: t.nivel,
     etapa: t.etapa,
@@ -68,7 +81,7 @@ export default async function PaginaCurriculo() {
     orden: t.orden,
     estado: t.estado as Estado,
     etiquetas: t.etiquetas,
-    objetivos: t.objetivos,
+    objetivos: guiones.get(t.id)?.objetivos ?? t.objetivos,
     padreId: t.padreId,
     materiaId: t.materiaId,
     materia: t.materia,
@@ -76,6 +89,7 @@ export default async function PaginaCurriculo() {
     reglas: t._count.reglas,
     ejercicios: t._count.ejercicios,
     hijos: t._count.hijos,
+    uso: uso.get(t.id) ?? SIN_USO,
   }));
 
   return (

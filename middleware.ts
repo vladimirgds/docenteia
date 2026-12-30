@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { authConfig } from "@/auth.config";
 import { INICIO_POR_ROL, puedeAcceder, zonaDe } from "@/lib/rbac";
+import { esRutaRetirada } from "@/lib/docente/modulos-retirados";
 
 // El middleware corre en el edge: usa sólo authConfig, sin Prisma ni bcrypt.
 const { auth } = NextAuth(authConfig);
@@ -12,10 +13,19 @@ export default auth((req) => {
   const usuario = req.auth?.user;
   const zona = zonaDe(pathname);
 
+  // Registro público CERRADO (T10): /registro ya no existe para nadie. Con o
+  // sin sesión se va al login, que enseña el aviso de contacto (o, con sesión,
+  // reenvía a la zona del rol).
+  if (pathname === "/registro" || pathname.startsWith("/registro/")) {
+    const destino = new URL("/login", req.nextUrl);
+    destino.searchParams.set("aviso", "registro-cerrado");
+    return NextResponse.redirect(destino);
+  }
+
   // Ruta pública: pasa.
   if (!zona) {
-    // Salvo /login y /registro, que no tienen sentido con la sesión ya abierta.
-    if ((pathname === "/login" || pathname === "/registro") && usuario) {
+    // Salvo /login, que no tiene sentido con la sesión ya abierta.
+    if (pathname === "/login" && usuario) {
       return NextResponse.redirect(
         new URL(INICIO_POR_ROL[usuario.rol], req.nextUrl),
       );
@@ -36,6 +46,12 @@ export default auth((req) => {
     return NextResponse.redirect(
       new URL(INICIO_POR_ROL[usuario.rol], req.nextUrl),
     );
+  }
+
+  // T17: módulos del docente retirados por el cliente (Banco, Procedimientos,
+  // Métodos, Habilidades). Ocultos, no borrados: ver lib/docente/modulos-retirados.ts.
+  if (esRutaRetirada(pathname)) {
+    return NextResponse.redirect(new URL("/docente", req.nextUrl));
   }
 
   return NextResponse.next();

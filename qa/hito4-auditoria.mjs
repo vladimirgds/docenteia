@@ -55,11 +55,14 @@ function salir() {
 
 console.log("\n · A. ORDEN_JERARQUICO_ROL, puro, sin servidor");
 check("Administrador primero", ORDEN_JERARQUICO_ROL.SUPERADMIN < ORDEN_JERARQUICO_ROL.DIRECTOR);
-check("Director antes que Docente", ORDEN_JERARQUICO_ROL.DIRECTOR < ORDEN_JERARQUICO_ROL.DOCENTE);
+check("Director antes que Gestor", ORDEN_JERARQUICO_ROL.DIRECTOR < ORDEN_JERARQUICO_ROL.GESTOR);
+check("Gestor antes que Docente", ORDEN_JERARQUICO_ROL.GESTOR < ORDEN_JERARQUICO_ROL.DOCENTE);
 check("Docente antes que Alumno", ORDEN_JERARQUICO_ROL.DOCENTE < ORDEN_JERARQUICO_ROL.ESTUDIANTE);
+// El alumno va el ÚLTIMO (con el rol GESTOR ya no es el 3, sino el 4): no es
+// el orden que RBAC usa para el alcance, donde ESTUDIANTE va primero.
 check(
   "…y no es el mismo orden que RBAC usa para el alcance (ESTUDIANTE primero): son listas para fines distintos",
-  ORDEN_JERARQUICO_ROL.SUPERADMIN !== 0 || ORDEN_JERARQUICO_ROL.ESTUDIANTE === 3,
+  ORDEN_JERARQUICO_ROL.SUPERADMIN === 0 && ORDEN_JERARQUICO_ROL.ESTUDIANTE === Math.max(...Object.values(ORDEN_JERARQUICO_ROL)),
 );
 
 const salud = await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(8000) })
@@ -73,11 +76,8 @@ if (!salud) {
 }
 console.log(`  Servidor: ${BASE}  ·  modo IA: ${salud.modo_ia}`);
 
-const sesionAdmin = await iniciarSesion(
-  BASE,
-  process.env.SEED_ADMIN_EMAIL || "admin@mentoriamath.local",
-  process.env.SEED_ADMIN_PASSWORD || "Admin-2026",
-);
+const EMAIL_ADMIN = process.env.SEED_ADMIN_EMAIL || "admin@mentoriamath.local";
+const sesionAdmin = await iniciarSesion(BASE, EMAIL_ADMIN, process.env.SEED_ADMIN_PASSWORD || "Admin-2026");
 if (!sesionAdmin) {
   console.error("  ✗ No se pudo iniciar sesión como el SUPERADMIN de la semilla.");
   process.exit(1);
@@ -127,7 +127,9 @@ let idAdmin = null;
   const rInstituciones = await apiAdmin("/api/admin/usuarios");
   const { instituciones, usuarios: todos } = await rInstituciones.json().catch(() => ({}));
   const unaInstitucion = instituciones?.[0];
-  idAdmin = todos?.find((u) => u.rol === "SUPERADMIN")?.id ?? null;
+  // EL administrador con el que se ha iniciado sesión, no el primero de la
+  // lista: en una base de pruebas puede haber varias cuentas SUPERADMIN.
+  idAdmin = todos?.find((u) => u.rol === "SUPERADMIN" && u.email?.toLowerCase() === EMAIL_ADMIN.toLowerCase())?.id ?? null;
   check("hay al menos una institución sembrada con la que probar", Boolean(unaInstitucion));
   check("se identifica al SUPERADMIN de la semilla en el listado", Boolean(idAdmin));
 

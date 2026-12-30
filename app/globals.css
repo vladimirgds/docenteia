@@ -1043,6 +1043,18 @@
   color: hsl(0 0% 100%);
 }
 
+/* El profesor nuevo (3D o su 2D) en proyección: llena su columna, y el rótulo
+   se lee en blanco sobre la pizarra oscura. */
+.modo-proyeccion .pz-avatar [data-testid="tutor-leccion"] svg {
+  width: 100%;
+  height: 100%;
+}
+
+.modo-proyeccion .pz-avatar [data-testid="tutor-leccion"] p {
+  font-size: clamp(1.1rem, 1.5vw, 1.5rem);
+  color: hsl(0 0% 100%);
+}
+
 /* La pizarra ocupa toda la altura disponible: su caja deja de tener el alto
    fijo de la pantalla y crece hasta el borde. */
 .modo-proyeccion .pz-lienzo,
@@ -1470,5 +1482,51 @@
 @media (prefers-reduced-motion: reduce) {
   .pz-turno-alumno {
     animation: none;
+  }
+}
+
+/* ── PMV 3 · HITO 3: pizarra interactiva ───────────────────────────────────── */
+.pizarra-interactiva .katex [class*="pzt-"] {
+  cursor: pointer;
+  border-bottom: 2px dotted hsl(var(--primary));
+  border-radius: 3px;
+  transition: background-color 0.2s;
+}
+.pizarra-interactiva .katex [class*="pzt-"]:hover {
+  background-color: hsl(var(--primary) / 0.12);
+}
+/* El término señalado: halo rojo TRANSLÚCIDO, el texto se lee entero. */
+.pizarra-interactiva .katex .pz-activo {
+  background-color: rgba(255, 42, 42, 0.1);
+  box-shadow: 0 0 0 2px rgba(255, 42, 42, 0.55), 0 0 8px 2px rgba(255, 42, 42, 0.25);
+  border-radius: 3px;
+}
+/* El puntero láser: una punta de flecha roja DEBAJO del término, apuntándolo
+   hacia arriba. Nunca encima: antes era un punto en el centro del término y
+   tapaba los números y signos que el profesor estaba explicando. */
+.pizarra-interactiva .pz-laser {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 12px solid #ff2a2a;
+  /* Nada del punto redondo de antes (por si una pestaña vieja carga también
+     la hoja de estilos anterior): sin fondo, sin esquinas redondas, sin halo. */
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  /* `left`/`top` marcan la PUNTA: centrada en horizontal, y hacia abajo desde ahí.
+     Con transform (no con márgenes): ningún estilo heredado puede desplazarla. */
+  transform: translate(-50%, 0);
+  margin: 0;
+  filter: drop-shadow(0 2px 3px rgba(255, 42, 42, 0.6));
+  pointer-events: none;
+  transition: left 0.45s cubic-bezier(0.4, 0, 0.2, 1), top 0.45s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s;
+  z-index: 5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pizarra-interactiva .pz-laser {
+    transition: none;
   }
 }

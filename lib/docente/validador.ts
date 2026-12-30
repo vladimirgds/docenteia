@@ -14,6 +14,7 @@ import {
 import { compararRespuesta } from "../matematicas/equivalencia.ts";
 import { simplificar } from "../matematicas/derivar.ts";
 import { resolverConDetalle } from "../leccion/correccion.ts";
+import { latexAMotor } from "../matematicas/latex-motor.ts";
 import { CLAVE_POR_TEMA } from "../leccion/temas.ts";
 import {
   colapsarSignos,
@@ -167,9 +168,13 @@ export function validarEjercicio(entrada: EntradaValidacion): InformeValidacion 
       );
     }
   } else {
-    if (tieneHuecos(enunciado)) {
+    // T19: las llaves de LaTeX (`\frac{x}{3}`, `x^{2}`) son argumentos de un
+    // comando, no huecos. Se mira el texto ya traducido, donde sólo sobrevive la
+    // llave suelta `{a}`, que sí es un hueco de plantilla.
+    const sinLatex = latexAMotor(enunciado);
+    if (tieneHuecos(sinLatex)) {
       errores.push(
-        `El enunciado tiene huecos (${huecosDe(enunciado)
+        `El enunciado tiene huecos (${huecosDe(sinLatex)
           .map((h) => `{${h}}`)
           .join(", ")}) pero el ejercicio no está marcado como plantilla.`,
       );
@@ -424,7 +429,13 @@ function resolverSeguro(enunciado: string, clave: string): { respuesta: string |
 export function delimitadorSinCerrar(texto: string): string | null {
   const pares: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
   const pila: string[] = [];
-  for (const c of texto) {
+  // Un intervalo como «[-2; 2\rangle» o «]-5; 0]» cierra con otro signo a propósito:
+  // se quita antes de contar (sólo con «;» entre los extremos, o «,» con ∞).
+  const sinIntervalos = String(texto ?? "").replace(/\\(?:left|right)\s*(?=[\[\]()⟨⟩]|\\langle|\\rangle)/g, "").replace(
+    /(\\langle|⟨|\[|\]|\()\s*[-+]?\s*(?:\d+(?:\.\d+)?|\\frac\{\d+\}\{\d+\}|\(\s*-?\d+\s*\)|\{[a-z]\}|\\infty|[a-z])\s*(?:;|,(?=\s*[-+]?\s*\\infty))\s*[-+]?\s*(?:\d+(?:\.\d+)?|\\frac\{\d+\}\{\d+\}|\(\s*-?\d+\s*\)|\{[a-z]\}|\\infty|[a-z])\s*(\\rangle|⟩|\]|\[|\))/g,
+    " ",
+  );
+  for (const c of sinIntervalos) {
     if (c === "(" || c === "[" || c === "{") pila.push(c);
     else if (c in pares) {
       if (pila.pop() !== pares[c]) return `Hay un "${c}" que no cierra ningún paréntesis abierto.`;

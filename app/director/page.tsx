@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
 import { obtenerResumenInstitucional } from "@/lib/director/datos";
+import { colegioActivoAdmin } from "@/lib/admin/colegio-activo";
 
 export const metadata: Metadata = { title: "Panel institucional" };
 export const dynamic = "force-dynamic";
@@ -27,7 +28,10 @@ export const dynamic = "force-dynamic";
  */
 export default async function PaginaDirector() {
   const sesion = await auth();
-  const institucionId = sesion?.user?.institucionId ?? null;
+  // Un SUPERADMIN con un colegio activo ve el panel de ESE colegio (ver
+  // `lib/admin/colegio-activo.ts`); si no eligió ninguno, el suyo propio.
+  const activo = sesion?.user?.rol === "SUPERADMIN" ? await colegioActivoAdmin() : null;
+  const institucionId = activo?.id ?? sesion?.user?.institucionId ?? null;
 
   if (!institucionId) {
     // Un SUPERADMIN que entra aquí a PREVISUALIZAR el panel (p. ej. desde el
@@ -46,14 +50,14 @@ export default async function PaginaDirector() {
               <CardTitle>Sin colegio asignado</CardTitle>
               <CardDescription>
                 {esSuperadmin
-                  ? "Esta cuenta de administrador todavía no está vinculada a ningún colegio, así que no hay cifras institucionales que mostrar aquí todavía."
+                  ? "Elige un colegio en «Colegios» para ver aquí su panel institucional."
                   : "Tu cuenta de director todavía no está vinculada a ningún colegio. Pide al administrador de la plataforma que te asigne uno para ver aquí sus cifras."}
               </CardDescription>
             </CardHeader>
             {esSuperadmin && (
               <CardContent>
                 <Button asChild>
-                  <Link href="/admin/usuarios">Vincularme a una institución</Link>
+                  <Link href="/admin/colegios">Elegir un colegio</Link>
                 </Button>
               </CardContent>
             )}
@@ -77,12 +81,18 @@ export default async function PaginaDirector() {
             <h1 className="text-3xl font-bold tracking-tight">Panel institucional</h1>
             <p className="text-muted-foreground">{institucion?.nombre ?? "Tu colegio"}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <Link href="/director/colegio" data-testid="configurar-colegio">Configurar colegio</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <a href="/api/director/exportar/pdf">Descargar PDF</a>
             </Button>
             <Button asChild variant="outline" size="sm">
               <a href="/api/director/exportar/excel">Descargar Excel</a>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <a href="/api/director/exportar/libreta" data-testid="libretas-colegio">Libretas (PDF)</a>
             </Button>
           </div>
         </div>
@@ -170,6 +180,7 @@ export default async function PaginaDirector() {
                       <th className="py-2 pr-4 font-medium">Tareas</th>
                       <th className="py-2 pr-4 font-medium">Entregas</th>
                       <th className="py-2 pr-4 font-medium">Rendimiento</th>
+                      <th className="py-2 pr-4 font-medium">Libreta</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -201,6 +212,15 @@ export default async function PaginaDirector() {
                               {a.tasaAciertos}%
                             </Badge>
                           )}
+                        </td>
+                        <td className="py-2.5 pr-4">
+                          <a
+                            href={`/api/director/exportar/libreta?aulaId=${a.id}`}
+                            className="text-primary underline-offset-4 hover:underline"
+                            data-testid="libreta-aula"
+                          >
+                            PDF
+                          </a>
                         </td>
                       </tr>
                     ))}

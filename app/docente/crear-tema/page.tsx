@@ -43,7 +43,7 @@ export default async function PaginaCrearTema({
       select: { id: true, nombre: true },
     }),
     prisma.nodoConocimiento.findMany({
-      where: { estado: { not: "ARCHIVADO" } },
+      where: { estado: { not: "ARCHIVADO" }, origenMaestroId: null },
       orderBy: [{ orden: "asc" }, { titulo: "asc" }],
       select: { id: true, titulo: true, padreId: true },
       take: 500,

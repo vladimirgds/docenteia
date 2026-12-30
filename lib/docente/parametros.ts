@@ -26,8 +26,8 @@
  * batería de QA lo ejercita sin levantar servidor ni base de datos.
  */
 
-/** Un hueco del enunciado, con el rango de valores que puede tomar. */
-export interface Parametro {
+/** Un hueco del enunciado, con el RANGO de valores que puede tomar (forma original). */
+export interface ParametroRango {
   /** Nombre del hueco tal como aparece entre llaves: `a` para `{a}`. */
   nombre: string;
   min: number;
@@ -36,6 +36,24 @@ export interface Parametro {
   paso?: number;
   /** Valores prohibidos. El caso clásico: el 0 en un coeficiente. */
   excluir?: number[];
+}
+
+/**
+ * Un hueco con una LISTA explícita de valores (T6, contrato v2.2:
+ * `"variables": {"a": [2, 3, 4]}`). Se guarda como `{ nombre, valores }` dentro
+ * del mismo array de `Ejercicio.parametros`, junto a los rangos de siempre.
+ */
+export interface ParametroLista {
+  nombre: string;
+  /** Valores en el ORDEN declarado: el primero de cada lista forma la primera combinación. */
+  valores: number[];
+}
+
+export type Parametro = ParametroRango | ParametroLista;
+
+/** ¿Es un parámetro en forma de lista? Una fila antigua (rango) nunca lo es. */
+export function esParametroLista(p: Parametro): p is ParametroLista {
+  return Array.isArray((p as ParametroLista).valores);
 }
 
 /** Un juego concreto de valores: a=3, b=-2, c=10. */
@@ -48,7 +66,8 @@ export const LIMITE_EXHAUSTIVO = 240;
 /** Cuántas combinaciones se comprueban cuando el espacio es demasiado grande. */
 export const MUESTRAS_POR_DEFECTO = 24;
 
-const PATRON_HUECO = /\{\s*([A-Za-z][A-Za-z0-9_]{0,15})\s*\}/g;
+// «\mathbb{Z}», «\text{o}»: el argumento de un comando no es un hueco.
+const PATRON_HUECO = /(?<!\\(?:mathbb|mathrm|text|operatorname)\s*)\{\s*([A-Za-z][A-Za-z0-9_]{0,15})\s*\}/g;
 
 /** Los huecos que aparecen en un texto, sin repetir y en orden de aparición. */
 export function huecosDe(texto: string): string[] {
@@ -77,6 +96,21 @@ function redondear(n: number): number {
  * error: una plantilla cuyo parámetro no admite ningún valor no es un ejercicio.
  */
 export function valoresPosibles(p: Parametro): number[] {
+  if (esParametroLista(p)) {
+    // Lista: los valores tal cual, en su orden, sin repetir ni basura binaria.
+    // Un valor no finito invalida la lista entera (no se descarta en silencio).
+    if (!p.valores.every((v) => typeof v === "number" && Number.isFinite(v))) return [];
+    const vistos = new Set<number>();
+    const valores: number[] = [];
+    for (const v of p.valores) {
+      const valor = redondear(v);
+      if (vistos.has(valor)) continue;
+      vistos.add(valor);
+      valores.push(valor);
+      if (valores.length >= MAX_VALORES_POR_PARAMETRO) break;
+    }
+    return valores;
+  }
   const paso = p.paso == null || p.paso === 0 ? 1 : Math.abs(p.paso);
   if (!Number.isFinite(p.min) || !Number.isFinite(p.max) || p.max < p.min) return [];
 
@@ -265,7 +299,9 @@ export function revisarDeclaracion(
     }
     if (valoresPosibles(p).length === 0) {
       problemas.push(
-        `El parámetro {${p.nombre}} no admite ningún valor: revisa el rango (${p.min} a ${p.max}), el paso y los valores excluidos.`,
+        esParametroLista(p)
+          ? `El parámetro {${p.nombre}} no admite ningún valor: su lista está vacía o tiene valores no numéricos.`
+          : `El parámetro {${p.nombre}} no admite ningún valor: revisa el rango (${p.min} a ${p.max}), el paso y los valores excluidos.`,
       );
     }
   }

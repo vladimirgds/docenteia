@@ -19,6 +19,7 @@ import {
 } from "@/lib/docente/aulas";
 import { ETIQUETA_NIVEL_CURRICULO, NIVELES, type Nivel } from "@/lib/docente/curriculo";
 import { cn } from "@/lib/utils";
+import { FICHAS_METODO_RETIRADAS } from "@/lib/docente/modulos-retirados";
 
 export interface AulaOpcion {
   id: string;
@@ -82,6 +83,26 @@ export function FormularioTarea({ aulas, temas, aulaIdInicial }: Props) {
   const [manual, setManual] = useState(false);
   const [disponibles, setDisponibles] = useState<EjercicioOpcion[] | "cargando" | null>(null);
   const [elegidos, setElegidos] = useState<Set<string>>(new Set());
+
+  // PMV 3 · Hito 5A (ampliación): ficha de método PUBLICADA que guía la corrección (pistas
+  // de error concretas). Sólo con el banco: es donde el servidor corrige
+  // ejercicio a ejercicio.
+  const [fichas, setFichas] = useState<{ id: string; titulo: string }[]>([]);
+  const [fichaId, setFichaId] = useState("");
+  useEffect(() => {
+    if (!usaBanco || FICHAS_METODO_RETIRADAS) {
+      setFichas([]);
+      setFichaId("");
+      return;
+    }
+    const params = new URLSearchParams({ estado: "PUBLICADO" });
+    if (datos.nodoId) params.set("nodoId", datos.nodoId);
+    void pedir<{ fichas: { id: string; titulo: string }[] }>(`/api/docente/fichas-metodo?${params}`).then((r) => {
+      const lista = r.ok ? r.datos.fichas : [];
+      setFichas(lista);
+      setFichaId((actual) => (lista.some((f) => f.id === actual) ? actual : ""));
+    });
+  }, [usaBanco, datos.nodoId]);
 
   useEffect(() => {
     if (!manual || !usaBanco || !datos.nodoId) {
@@ -154,6 +175,7 @@ export function FormularioTarea({ aulas, temas, aulaIdInicial }: Props) {
                 origenEjercicios: "banco" as const,
                 dificultad: datos.dificultad === "todos" ? null : datos.dificultad,
                 ...(manual ? { ejercicioIds: [...elegidos] } : {}),
+                ...(fichaId ? { fichaId } : {}),
               }
             : {}),
         },
@@ -268,6 +290,24 @@ export function FormularioTarea({ aulas, temas, aulaIdInicial }: Props) {
                   />
                   Elegir ejercicios manualmente
                 </label>
+                {/* T17: la ficha de método es del módulo Métodos, retirado por el cliente. */}
+                {!FICHAS_METODO_RETIRADAS && (
+                <div className="space-y-1.5 pt-2">
+                  <Label htmlFor="tarea-ficha">Ficha de método (opcional)</Label>
+                  <Select id="tarea-ficha" value={fichaId} onChange={(e) => setFichaId(e.target.value)}>
+                    <option value="">Sin ficha de método</option>
+                    {fichas.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.titulo}
+                      </option>
+                    ))}
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Si el alumno se equivoca en un ejercicio que encaja con el método, recibe la pista de error de la
+                    ficha. Se usa la versión publicada hoy: editarla después no cambia esta tarea.
+                  </p>
+                </div>
+                )}
               </>
             )}
           </div>

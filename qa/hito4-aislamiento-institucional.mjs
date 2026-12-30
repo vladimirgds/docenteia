@@ -283,7 +283,13 @@ if (temaBase) {
     method: "PATCH",
     body: JSON.stringify({ titulo: temaBase.titulo }),
   });
-  check("…pero no puede editarlo (404): el catálogo base sólo lo toca SUPERADMIN", rEditarTemaBasePorB.status === 404, `HTTP ${rEditarTemaBasePorB.status}`);
+  // T22 · bloque E (Copy-on-Write, IC §C): B ya no recibe 404; lo que edite
+  // del guion se guarda como versión de SU colegio. El catálogo base sigue
+  // siendo sólo del SUPERADMIN: el tema original no cambia.
+  const temaBaseTras = (await (await admin(`/api/docente/temas/${temaBase.id}`)).json())?.tema;
+  check("…y al editarlo no cambia el catálogo base (Copy-on-Write: versión de su colegio)", rEditarTemaBasePorB.status === 200 && temaBaseTras?.titulo === temaBase.titulo && temaBaseTras?.institucionId === null, `HTTP ${rEditarTemaBasePorB.status}`);
+  const temasDeBTras = (await (await docB("/api/docente/temas")).json())?.temas ?? [];
+  check("…y si no cambia nada, ni siquiera se crea esa versión", temasDeBTras.find((t) => t.id === temaBase.id)?.guionColegio === null);
 }
 
 // ── D. Ejercicios: heredan la institución de su tema ─────────────────────────

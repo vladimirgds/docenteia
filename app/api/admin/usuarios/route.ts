@@ -7,6 +7,7 @@ import { exigirSuperadmin } from "@/lib/admin/api";
 import { crearUsuarioSchema } from "@/lib/admin/usuarios";
 import { fallo, leerCuerpo } from "@/lib/docente/api";
 import { ORDEN_JERARQUICO_ROL, ROLES } from "@/lib/rbac";
+import { MENSAJE_DNI_REPETIDO, choqueEsDeDni } from "@/lib/usuarios/dni";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,7 @@ export async function GET(req: Request) {
       OR: [
         { nombre: { contains: busqueda, mode: "insensitive" } },
         { email: { contains: busqueda, mode: "insensitive" } },
+        { dni: { startsWith: busqueda } },
       ],
     });
   }
@@ -67,6 +69,7 @@ export async function GET(req: Request) {
           id: true,
           nombre: true,
           email: true,
+          dni: true,
           rol: true,
           activo: true,
           creadoEn: true,
@@ -122,6 +125,7 @@ export async function GET(req: Request) {
         id: u.id,
         nombre: u.nombre,
         email: u.email,
+        dni: u.dni,
         rol: u.rol,
         activo: u.activo,
         creadoEn: u.creadoEn,
@@ -168,6 +172,7 @@ export async function POST(req: Request) {
       data: {
         nombre: datos.nombre,
         email: datos.email,
+        dni: datos.dni ?? null,
         passwordHash,
         rol: datos.rol,
         // Un alumno sin perfil no podría hacer el diagnóstico —misma regla
@@ -184,12 +189,13 @@ export async function POST(req: Request) {
             }
           : {}),
       },
-      select: { id: true, nombre: true, email: true, rol: true, activo: true, institucionId: true },
+      select: { id: true, nombre: true, email: true, dni: true, rol: true, activo: true, institucionId: true },
     });
 
     return NextResponse.json({ usuario: { ...usuario, institucion: null } }, { status: 201 });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      if (choqueEsDeDni(e)) return NextResponse.json({ error: MENSAJE_DNI_REPETIDO }, { status: 409 });
       return NextResponse.json({ error: "Ya existe una cuenta con ese correo electrónico." }, { status: 409 });
     }
     return fallo(e, "admin/usuarios:crear");

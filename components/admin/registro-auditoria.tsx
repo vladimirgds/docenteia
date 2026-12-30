@@ -25,6 +25,14 @@ const ETIQUETA_ACCION: Record<string, string> = {
   INSTITUCION_VINCULADA: "Institución vinculada",
   INSTITUCION_DESVINCULADA: "Institución desvinculada",
   MATRICULA_CREADA: "Matrícula creada",
+  DNI_MODIFICADO: "DNI modificado",
+  USUARIO_ELIMINADO: "Usuario eliminado",
+  AULA_CREADA: "Aula creada",
+  AULA_MODIFICADA: "Aula modificada",
+  AULA_ACTIVADA: "Aula activada",
+  AULA_DESACTIVADA: "Aula desactivada",
+  AULA_RENOMBRADA: "Aula renombrada",
+  AULA_ELIMINADA: "Aula eliminada",
 };
 
 function textoValor(v: unknown): string {
@@ -67,6 +75,7 @@ export function RegistroAuditoria() {
             <option value="">Todo</option>
             <option value="Usuario">Usuarios</option>
             <option value="Matricula">Matrículas</option>
+            <option value="Aula">Aulas</option>
           </Select>
         </div>
       </div>
